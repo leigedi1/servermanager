@@ -1,0 +1,22 @@
+[Unit]
+Description=CloudDeck personal cloud server manager
+After=network.target
+
+[Service]
+Type=simple
+User=clouddeck
+Group=clouddeck
+StateDirectory=clouddeck
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/clouddeck
+UMask=0077
+ExecStart=/usr/local/bin/clouddeck -port 8787
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,336 @@
+package main
+
+import (
+	"context"
+	"crypto/pbkdf2"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"github.com/google/uuid"
+	_ "modernc.org/sqlite"
+	"os"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+)
+
+type Account struct {
+	Pricing                                  *Pricing
+	ID, Name, Provider, Currency, Start, End string
+	Total, Balance                           int64
+}
+type BillingProvider interface {
+	Balance(context.Context, Account) (int64, error)
+}
+type Server struct {
+	ID, Name, Account, Host, User, Auth, Region, Spec, Tags, Notes, Fingerprint, Secret string
+	Port                                                                                int
+}
+type Script struct{ ID, Name, Command string }
+type Settings struct {
+	CNY, EUR                                   float64
+	Channel, URL, Target, SMTP, User, Password string
+}
+type Backup struct {
+	Accounts []Account
+	Servers  []Server
+}
+type Envelope struct{ Salt, Data string }
+
+var db *sql.DB
+var writeLock sync.Mutex
+
+func exec(q string, args ...any) { _, e := db.Exec(q, args...); check(e) }
+func encode(v any) string        { b, e := json.Marshal(v); check(e); return string(b) }
+func initDB(dir string) {
+	check(os.MkdirAll(dir, 0700))
+	var err error
+	if v := os.Getenv("CLOUDDECK_KEY"); v != "" && !demo {
+		key, err = b64.DecodeString(v)
+		check(err)
+	} else {
+		path := dir + "/master.key"
+		key, err = os.ReadFile(path)
+		if os.IsNotExist(err) {
+			if _, e := os.Stat(dir + "/deck.db"); e == nil {
+				panic("master.key missing")
+			}
+			key = random(32)
+			check(os.WriteFile(path, key, 0600))
+		} else {
+			check(err)
+		}
+	}
+	if len(key) != 32 {
+		panic("expected 32 byte master key")
+	}
+	db, err = sql.Open("sqlite", dir+"/deck.db?_pragma=foreign_keys(1)&_pragma=busy_timeout(3000)")
+	check(err)
+	db.SetMaxOpenConns(1)
+	exec(`CREATE TABLE IF NOT EXISTS admin(id INTEGER PRIMARY KEY CHECK(id=1),name TEXT,hash TEXT,otp TEXT);
+ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,expires INTEGER);
+ CREATE TABLE IF NOT EXISTS logs(ts INTEGER,ip TEXT,ok INTEGER);
+ CREATE TABLE IF NOT EXISTS accounts(id TEXT PRIMARY KEY,body TEXT);
+ CREATE TABLE IF NOT EXISTS ledger(account TEXT REFERENCES accounts(id) ON DELETE CASCADE,ts INTEGER,balance INTEGER);
+ CREATE TABLE IF NOT EXISTS servers(id TEXT PRIMARY KEY,account TEXT REFERENCES accounts(id),body TEXT,secret TEXT);
+ CREATE TABLE IF NOT EXISTS scripts(id TEXT PRIMARY KEY,body TEXT);
+ CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY,body TEXT);`)
+	exec("INSERT OR IGNORE INTO settings VALUES(1,?)", seal(key, encode(Settings{CNY: 7.2, EUR: 0.93}), "settings"))
+	settings()
+}
+func settings() (v Settings) {
+	var s string
+	check(db.QueryRow("SELECT body FROM settings").Scan(&s))
+	check(json.Unmarshal([]byte(openSecret(s, "settings")), &v))
+	return
+}
+func list[T any](table string) []T {
+	rows, e := db.Query("SELECT body FROM " + table + " ORDER BY rowid")
+	check(e)
+	defer rows.Close()
+	vs := []T{}
+	for rows.Next() {
+		var s string
+		var v T
+		check(rows.Scan(&s))
+		check(json.Unmarshal([]byte(s), &v))
+		vs = append(vs, v)
+	}
+	check(rows.Err())
+	return vs
+}
+func server(id string) (v Server) {
+	var s, t string
+	check(db.QueryRow("SELECT body,secret FROM servers WHERE id=?", id).Scan(&s, &t))
+	check(json.Unmarshal([]byte(s), &v))
+	v.Secret = openSecret(t, id)
+	return
+}
+func state(w W) {
+	name, _, otp := admin()
+	v := settings()
+	v.Password = ""
+	v.URL = ""
+	type Log struct {
+		Ts int
+		IP string
+		OK bool
+	}
+	logs := []Log{}
+	rows, e := db.Query("SELECT * FROM logs ORDER BY rowid DESC LIMIT 20")
+	check(e)
+	defer rows.Close()
+	for rows.Next() {
+		var l Log
+		check(rows.Scan(&l.Ts, &l.IP, &l.OK))
+		logs = append(logs, l)
+	}
+	rows.Close()
+	send(w, map[string]any{"Name": name, "OTP": otp != "", "Settings": v, "Logs": logs, "Accounts": list[Account]("accounts"), "Servers": list[Server]("servers"), "Scripts": list[Script]("scripts")})
+}
+func id(s string) string {
+	if s == "" {
+		return uuid.NewString()
+	}
+	return s
+}
+func storeAccount(tx *sql.Tx, a Account) error {
+	_, e := time.Parse(time.DateOnly, a.Start)
+	_, f := time.Parse(time.DateOnly, a.End)
+	if e != nil || f != nil || a.Start > a.End || a.Name == "" || a.Total <= 0 || a.Balance < 0 || a.Balance > a.Total || a.Provider == "" || (a.Currency != "USD" && a.Currency != "CNY" && a.Currency != "EUR") {
+		return errors.New("请核对账户、日期与余额")
+	}
+	if strings.TrimSpace(a.Name) == "" {
+		return errors.New("账户名称不可为空")
+	}
+	if p := a.Pricing; p != nil {
+		if _, err := time.Parse(time.RFC3339, p.Since); err != nil || len(p.Rates) == 0 {
+			return errors.New("请设置计费起点和费率")
+		}
+		for _, r := range p.Rates {
+			if min(r.Monthly, r.Price, r.GB, r.DailyGB) < 0 {
+				return errors.New("费率和用量不能为负")
+			}
+		}
+	}
+	a.ID = id(a.ID)
+	_, e = tx.Exec("INSERT INTO accounts VALUES(?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body", a.ID, encode(a))
+	if e != nil {
+		return e
+	}
+	_, e = tx.Exec("INSERT INTO ledger VALUES(?,unixepoch(),?)", a.ID, a.Balance)
+	return e
+}
+
+var hostRE = regexp.MustCompile("^[a-zA-Z0-9:._-]+$")
+var userRE = regexp.MustCompile("^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$")
+
+func storeServer(tx *sql.Tx, s Server) error {
+	if s.Name == "" || !hostRE.MatchString(s.Host) || strings.HasPrefix(s.Host, "-") || !userRE.MatchString(s.User) || s.Port < 1 || s.Port > 65535 || (s.Auth != "password" && s.Auth != "key") {
+		return errors.New("请核对主机、端口、用户和认证方式")
+	}
+	if demo && s.Secret != "" {
+		return errors.New("演示库不接收真实凭据")
+	}
+	if !demo && !strings.HasPrefix(s.Fingerprint, "SHA256:") {
+		return errors.New("请核对主机指纹")
+	}
+	s.ID = id(s.ID)
+	sec := ""
+	if s.Secret != "" {
+		sec = seal(key, s.Secret, s.ID)
+	} else if !demo {
+		var body string
+		var prev Server
+		if tx.QueryRow("SELECT body,secret FROM servers WHERE id=?", s.ID).Scan(&body, &sec) != nil || json.Unmarshal([]byte(body), &prev) != nil || s.Host != prev.Host || s.Port != prev.Port || s.Fingerprint != prev.Fingerprint || s.Auth != prev.Auth || s.User != prev.User {
+			return errors.New("新建或更改连接时请填写凭据")
+		}
+	}
+	s.Secret = ""
+	_, e := tx.Exec("INSERT INTO servers VALUES(?,nullif(?,''),?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body,account=excluded.account,secret=excluded.secret", s.ID, s.Account, encode(s), sec)
+	return e
+}
+func derive(password string, salt []byte) []byte {
+	k, e := pbkdf2.Key(sha256.New, password, salt, 600000, 32)
+	check(e)
+	return k
+}
+func mutate(w W, r R, path string) {
+	writeLock.Lock()
+	defer writeLock.Unlock()
+	var a struct {
+		Kind, ID, Password string
+		Account            Account
+		Server             Server
+		Script             Script
+		Settings           Settings
+		Backup             Envelope
+	}
+	if !read(r, &a) {
+		fail(w, "配置格式错误")
+		return
+	}
+	if path == "delete" {
+		if a.Kind != "accounts" && a.Kind != "servers" && a.Kind != "scripts" {
+			fail(w, "类型错误")
+			return
+		}
+		if _, e := db.Exec("DELETE FROM "+a.Kind+" WHERE id=?", a.ID); e != nil {
+			fail(w, "请先移除或转移关联的服务器")
+			return
+		}
+		send(w, true)
+		return
+	}
+	var b Backup
+	if path != "save" {
+		if len(a.Password) < 10 {
+			fail(w, "备份密码至少 10 字节")
+			return
+		}
+		if path == "export" {
+			b.Accounts = list[Account]("accounts")
+			b.Servers = list[Server]("servers")
+			for i, s := range b.Servers {
+				b.Servers[i] = server(s.ID)
+			}
+			salt := random(16)
+			send(w, Envelope{b64.EncodeToString(salt), seal(derive(a.Password, salt), encode(b), "backup-v1")})
+			return
+		}
+		salt, e := b64.DecodeString(a.Backup.Salt)
+		if e != nil || len(salt) != 16 {
+			fail(w, "备份格式错误")
+			return
+		}
+		val, ok := unpack(derive(a.Password, salt), a.Backup.Data, "backup-v1")
+		if !ok || json.Unmarshal([]byte(val), &b) != nil {
+			fail(w, "密码错误或备份损坏")
+			return
+		}
+	} else {
+		switch a.Kind {
+		case "accounts":
+			b.Accounts = []Account{a.Account}
+		case "servers":
+			b.Servers = []Server{a.Server}
+		case "scripts":
+			s := a.Script
+			s.ID = id(s.ID)
+			if s.Name == "" || s.Command == "" {
+				fail(w, "脚本不能为空")
+				return
+			}
+			exec("INSERT OR REPLACE INTO scripts VALUES(?,?)", s.ID, encode(s))
+		case "settings":
+			v := a.Settings
+			prev := settings()
+			if v.Channel == "PushPlus" {
+				v.URL = strings.TrimSpace(v.URL)
+			}
+			if v.CNY <= 0 || v.EUR <= 0 {
+				fail(w, "汇率必须大于零")
+				return
+			}
+			if v.Channel == prev.Channel {
+				if v.URL == "" {
+					v.URL = prev.URL
+				}
+				if v.Password == "" && v.SMTP == prev.SMTP && v.User == prev.User {
+					v.Password = prev.Password
+				}
+			}
+			if v.Channel != "" && (demo || !validConfig(v)) {
+				fail(w, "请检查通知配置，演示模式仅可调整汇率")
+				return
+			}
+			exec("UPDATE settings SET body=?", seal(key, encode(v), "settings"))
+		default:
+			fail(w, "类型错误")
+			return
+		}
+	}
+	tx, e := db.Begin()
+	check(e)
+	defer tx.Rollback()
+	for _, v := range b.Accounts {
+		if err := storeAccount(tx, v); err != nil {
+			fail(w, err.Error())
+			return
+		}
+	}
+	for _, v := range b.Servers {
+		if err := storeServer(tx, v); err != nil {
+			fail(w, err.Error())
+			return
+		}
+	}
+	check(tx.Commit())
+	send(w, true)
+}
+func seed() {
+	if _, h, _ := admin(); h != "" {
+		return
+	}
+	tx, e := db.Begin()
+	check(e)
+	defer tx.Rollback()
+	_, e = tx.Exec("INSERT INTO admin VALUES(1,'demo',?,'')", hash("CloudDeck!2026"))
+	check(e)
+	day := func(n int) string { return time.Now().AddDate(0, 0, n).Format(time.DateOnly) }
+	for _, a := range []Account{
+		{nil, "gcp", "GCP 免费试用", "Google Cloud", "USD", day(-76), day(14), 30000, 18640},
+		{nil, "azure", "Azure 学生认证", "Microsoft Azure", "USD", day(-137), day(228), 10000, 7235},
+		{nil, "aws", "AWS 试用抵扣金", "AWS", "USD", day(-84), day(6), 10000, 1280},
+	} {
+		check(storeAccount(tx, a))
+	}
+	for i, v := range [][]string{{"gcp", "tokyo-edge-01", "东京", "2 vCPU · 4 GB", "生产,边缘"}, {"gcp", "sg-api-02", "新加坡", "4 vCPU · 8 GB", "生产,API"}, {"azure", "seoul-dev", "首尔", "2 vCPU · 4 GB", "开发"}, {"azure", "us-west-db", "加州", "4 vCPU · 16 GB", "数据库"}, {"aws", "frankfurt-web", "法兰克福", "2 vCPU · 2 GB", "Web"}, {"aws", "hk-backup", "香港", "1 vCPU · 1 GB", "备份"}} {
+		check(storeServer(tx, Server{ID: string(rune('1' + i)), Name: v[1], Account: v[0], Host: "203.0.113." + []string{"18", "42", "76", "85", "106", "128"}[i], Port: 22, User: "ubuntu", Auth: "key", Region: v[2], Spec: v[3], Tags: v[4], Notes: "演示实例 · 仅展示模拟监控数据"}))
+	}
+	_, e = tx.Exec("INSERT INTO scripts VALUES('sys',?)", encode(Script{"sys", "系统概况", "uptime && df -h"}))
+	check(e)
+	check(tx.Commit())
+}

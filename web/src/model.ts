@@ -1,0 +1,198 @@
+export type Rate = {
+  Name: string;
+  Monthly: number;
+  Price: number;
+  GB: number;
+  DailyGB: number;
+};
+export type Account = {
+  Pricing?: { Since: string; Rates: Rate[] } | null;
+  ID: string;
+  Name: string;
+  Provider: string;
+  Currency: string;
+  Start: string;
+  End: string;
+  Total: number;
+  Balance: number;
+};
+export type Server = {
+  ID: string;
+  Name: string;
+  Account: string;
+  Host: string;
+  Port: number;
+  User: string;
+  Auth: string;
+  Secret: string;
+  Fingerprint: string;
+  Region: string;
+  Spec: string;
+  Tags: string;
+  Notes: string;
+};
+export type Point = [
+  time: number,
+  cpu: number,
+  memory: number,
+  ping: number,
+  up: number,
+  down: number,
+];
+export type Metric = {
+  At: number;
+  Samples: Point[];
+  Stale?: boolean;
+  Status: string;
+  ICMP: boolean;
+  CPU: number;
+  Mem: number;
+  Disk: number;
+  Ping: number;
+  Up: number;
+  Down: number;
+  Uptime: number;
+};
+export type Script = { ID: string; Name: string; Command: string };
+export type Config = {
+  CNY: number;
+  EUR: number;
+  Channel: string;
+  URL: string;
+  Target: string;
+  SMTP: string;
+  User: string;
+  Password: string;
+};
+export type State = {
+  Name: string;
+  OTP: boolean;
+  Accounts: Account[];
+  Servers: Server[];
+  Settings: Config;
+  Scripts: Script[];
+  Logs: { IP: string; Ts: number; OK: boolean }[];
+};
+export type Login = {
+  Setup: boolean;
+  Demo: boolean;
+  Logged: boolean;
+  OTP: boolean;
+};
+export async function api(path: string, body?: unknown) {
+  const raw = body instanceof File;
+  const res = await fetch("/api/" + path, {
+    method: body === undefined ? "GET" : "POST",
+    headers: {
+      "X-CloudDeck": "1",
+      ...(raw ? {} : { "Content-Type": "application/json" }),
+    },
+    body: raw ? body : JSON.stringify(body),
+  });
+  if (res.status === 401) location.reload();
+  if (!res.ok) throw Error((await res.text()).trim() || "请求失败，请重试");
+  return path === "download" ? res.blob() : res.json();
+}
+export function saveFile(blob: Blob, name: string) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+export function date(offset = 0, start?: string) {
+  const d = start ? new Date(start + "T00:00:00") : new Date();
+  d.setDate(d.getDate() + offset);
+  return [
+    d.getFullYear(),
+    String(d.getMonth() + 1).padStart(2, "0"),
+    String(d.getDate()).padStart(2, "0"),
+  ].join("-");
+}
+export const days = (a: Account) =>
+  (Date.parse(a.End) - Date.parse(date())) / 86400000;
+const currencyFormats = new Map<string, Intl.NumberFormat>();
+export function money(n: number, c = "USD") {
+  let fmt = currencyFormats.get(c);
+  if (!fmt) {
+    fmt = new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency: c,
+      currencyDisplay: "narrowSymbol",
+    });
+    currencyFormats.set(c, fmt);
+  }
+  return fmt.format(n / 100);
+}
+export function bill(a: Account) {
+  if (!a.Pricing) return 0;
+  const h = Math.max(0, (Date.now() - Date.parse(a.Pricing.Since)) / 3600000);
+  return Math.round(
+    a.Pricing.Rates.reduce(
+      (sum, r) =>
+        sum + (r.Monthly * h) / 730 + r.Price * (r.GB + (r.DailyGB * h) / 24),
+      0,
+    ) * 100,
+  );
+}
+export const balance = (a: Account) => Math.max(0, a.Balance - bill(a));
+export const level = (a: Account) =>
+  days(a) < 7 || balance(a) / a.Total < 0.05
+    ? "red"
+    : days(a) < 30 || balance(a) / a.Total < 0.2
+      ? "orange"
+      : "";
+export const left = (a: Account) =>
+  days(a) < 0
+    ? "已过期"
+    : days(a) === 0
+      ? "今日到期"
+      : "剩余 " + days(a) + " 天";
+export const uptime = (n: number) =>
+  Math.floor(n / 86400) + " 天 " + Math.floor((n % 86400) / 3600) + " 小时";
+export const rate = (n: number) =>
+  n >= 1024 ? (n / 1024).toFixed(1) + " MB/s" : n + " KB/s";
+export function estimate(a: Account) {
+  const avg = a.Pricing
+    ? a.Pricing.Rates.reduce(
+        (sum, r) => sum + (r.Monthly * 24) / 730 + r.Price * r.DailyGB,
+        0,
+      ) * 100
+    : (a.Total - balance(a)) /
+      Math.max(1, (Date.parse(date()) - Date.parse(a.Start)) / 86400000);
+  return (
+    "日均 " +
+    money(avg, a.Currency) +
+    " · " +
+    (balance(a) === 0
+      ? "已耗尽"
+      : avg > 0
+        ? "预计 " + date(Math.ceil(balance(a) / avg)) + " 耗尽"
+        : "暂无消耗")
+  );
+}
+export type Panel = { type: string; id?: string };
+export type Props = {
+  data: State;
+  metrics: Record<string, Metric>;
+  demo: boolean;
+  open: (type: string, id?: string) => void;
+  refresh: () => Promise<void>;
+  toast: (s: string) => void;
+};
+export function timeLabel(ms: number) {
+  const d = new Date(ms);
+  return [d.getHours(), d.getMinutes(), d.getSeconds()]
+    .map((v) => String(v).padStart(2, "0"))
+    .join(":");
+}
+export async function copySSH(s: Server, toast: Props["toast"]) {
+  try {
+    await navigator.clipboard.writeText(sshCmd(s));
+    toast("已复制 SSH 命令");
+  } catch {
+    toast("无法访问剪贴板，请在详情中手动复制命令");
+  }
+}
+export const sshCmd = (s: Server) =>
+  "ssh -p " + s.Port + " " + s.User + "@" + s.Host;
