@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"log"
 	"mime"
-	"net"
 	"net/http"
 	"os"
 	"path"
@@ -38,13 +37,8 @@ func check(e error) {
 }
 func api(w W, r R) {
 	w.Header().Set("Cache-Control", "no-store")
-	host, _, _ := net.SplitHostPort(r.Host)
-	if host != "localhost" && host != "127.0.0.1" {
-		http.Error(w, "Host", 403)
-		return
-	}
 	scheme := "http"
-	if r.TLS != nil {
+	if r.TLS != nil || publicID(r.Context()) != "" {
 		scheme = "https"
 	}
 	origin := r.Header.Get("Origin")
@@ -60,7 +54,7 @@ func api(w W, r R) {
 		login(w, r)
 		return
 	}
-	if !valid(token(r)) {
+	if !valid(r.Context(), token(r)) {
 		http.Error(w, "会话已过期", 401)
 		return
 	}
@@ -155,7 +149,12 @@ func main() {
 		}()
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'")
-		mux.ServeHTTP(w, r)
+		checked := gatewayRequest(r)
+		if checked == nil {
+			http.Error(w, "Host", http.StatusForbidden)
+			return
+		}
+		mux.ServeHTTP(w, checked)
 	})}
 	if err := srv.ListenAndServe(); err != nil {
 		log.Print(err)

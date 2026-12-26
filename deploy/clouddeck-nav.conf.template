@@ -1,0 +1,14 @@
+# Optional location in the CloudDeck HTTPS server. NAV_HOST is the portal's
+# bare domain. This is a read-only mode hint; /open makes the routing decision.
+location = /entry-mode {
+    set $deck_portal "";
+    if ($http_origin = "https://NAV_HOST") { set $deck_portal $http_origin; }
+    if ($http_origin = "https://www.NAV_HOST") { set $deck_portal $http_origin; }
+    add_header Access-Control-Allow-Origin $deck_portal always;
+    add_header Vary Origin always;
+    add_header Cache-Control "private, no-store, max-age=0" always;
+    add_header Referrer-Policy "no-referrer" always;
+    default_type text/plain;
+    if (-f /etc/clouddeck/public.id) { return 200 "PUBLIC"; }
+    return 200 "SSH";
+}

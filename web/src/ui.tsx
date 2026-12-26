@@ -24,9 +24,11 @@ import { memo, useState, useRef, useMemo, useEffect } from "react";
 import { flushSync } from "react-dom";
 import { Spark } from "./trend";
 import { Illustration } from "./art";
+import { TariffSummary } from "./tariff";
 import { AnimatePresence, motion } from "motion/react";
 import {
   balance,
+  creditTotals,
   days,
   estimate,
   left,
@@ -132,14 +134,16 @@ export function Credit({ a, edit }: { a: Account; edit?: () => void }) {
               {a.Pricing ? "估算 " : ""}
               {money(remaining, a.Currency)}
             </strong>{" "}
-            <small>/ {money(a.Total, a.Currency)}</small>
+            {a.Total > 0 && <small>/ {money(a.Total, a.Currency)}</small>}
           </span>
-          <small>{Math.round(percent)}%</small>
+          <small>{a.Total > 0 ? Math.round(percent) + "%" : "总额待核"}</small>
         </div>
-        <Bar
-          n={percent}
-          color={percent < 5 ? "red" : percent < 20 ? "orange" : ""}
-        />
+        {a.Total > 0 && (
+          <Bar
+            n={percent}
+            color={percent < 5 ? "red" : percent < 20 ? "orange" : ""}
+          />
+        )}
       </div>
       <div
         className={
@@ -200,19 +204,7 @@ function Overview({
       (s) => m[s.ID]?.Status === "在线" && !m[s.ID]?.Stale,
     ).length,
     alerts = alertList(p);
-  const sum = d.Accounts.reduce(
-    (v, a) =>
-      v +
-      (days(a) < 0
-        ? 0
-        : balance(a) /
-          (a.Currency === "CNY"
-            ? d.Settings.CNY
-            : a.Currency === "EUR"
-              ? d.Settings.EUR
-              : 1)),
-    0,
-  );
+  const { usd: sum, yen } = creditTotals(d.Accounts, d.Settings);
   return (
     <div className="kpis">
       {[
@@ -256,7 +248,9 @@ function Overview({
           title={
             [
               "查看全部服务器",
-              "按设置中的汇率折算，排除已过期账户",
+              yen
+                ? "日元单列，可在系统设置中填写汇率"
+                : "按设置中的汇率折算，排除已过期账户",
               "未来 15 天内到期",
               "离线或采集异常",
             ][i]
@@ -271,6 +265,9 @@ function Overview({
               {x.value}
               <small>{x.suffix}</small>
             </div>
+            {i === 1 && yen > 0 && (
+              <small className="block mt-1">+ {money(yen, "JPY")}</small>
+            )}
           </div>
           <Illustration index={i} />
         </button>
@@ -892,30 +889,41 @@ export function Accounts(p: Props) {
     return result;
   }, [p.data.Servers]);
   return (
-    <div className="cards">
-      {p.data.Accounts.map((a) => (
-        <button
-          key={a.ID}
-          className="surface accountCard"
-          onClick={() => p.open("账户", a.ID)}
-        >
-          <div className="flex items-center gap-3">
-            <Provider name={a.Provider} />
-            <span className="truncate">
-              <b>{a.Name}</b>
-              <small className="block truncate">
-                {a.Provider} · {counts.get(a.ID) ?? 0} 台服务器
+    <>
+      <TariffSummary {...p} />
+      <div className="cards">
+        {p.data.Accounts.map((a) => (
+          <button
+            key={a.ID}
+            className="surface accountCard"
+            onClick={() => p.open("账户", a.ID)}
+          >
+            <div className="flex items-center gap-3">
+              <Provider name={a.Provider} />
+              <span className="truncate">
+                <b>{a.Name}</b>
+                <small className="block truncate">
+                  {a.Provider} · {counts.get(a.ID) ?? 0} 台服务器
+                </small>
+              </span>
+              <Pencil className="ml-auto" size={16} />
+            </div>
+            <Credit a={a} />
+            <small>{estimate(a)}</small>
+            {a.Notes && (
+              <small className="leading-relaxed whitespace-pre-line">
+                {a.Notes}
               </small>
-            </span>
-            <Pencil className="ml-auto" size={16} />
-          </div>
-          <Credit a={a} />
-          <small>{estimate(a)}</small>
+            )}
+          </button>
+        ))}
+        <button
+          className="surface empty newCard"
+          onClick={() => p.open("账户")}
+        >
+          <Plus className="inline" size={16} /> 添加云账户
         </button>
-      ))}
-      <button className="surface empty newCard" onClick={() => p.open("账户")}>
-        <Plus className="inline" size={16} /> 添加云账户
-      </button>
-    </div>
+      </div>
+    </>
   );
 }

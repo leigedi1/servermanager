@@ -107,6 +107,7 @@ awk 'NR>2 && $1!="lo:"{r+=$2;t+=$10}END{printf "%.0f %.0f\n",r,t}' /proc/net/dev
 cut -d. -f1 /proc/uptime`
 
 func measure(s Server, prev sample) (Metric, sample) {
+	s.Tariff = nil // A rate adjustment should not interrupt an SSH monitor.
 	sig := sha256.Sum256([]byte(encode(s)))
 	if sig != prev.config {
 		if prev.client != nil {
@@ -316,7 +317,7 @@ func events(w W, r R) {
 	defer tick.Stop()
 	last := map[string]int64{}
 	ctrl := http.NewResponseController(w)
-	for valid(t) {
+	for valid(r.Context(), t) {
 		delta := live.changes(last)
 		ctrl.SetWriteDeadline(time.Now().Add(10 * time.Second))
 		if _, e := fmt.Fprintf(w, "id: %d\ndata: %s\n\n", time.Now().UnixMilli(), encode(delta)); e != nil {

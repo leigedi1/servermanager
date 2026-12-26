@@ -20,17 +20,22 @@ type Account struct {
 	Pricing                                  *Pricing
 	ID, Name, Provider, Currency, Start, End string
 	Total, Balance                           int64
+	// Total == 0 means unknown. Balance stays in cents for old backups.
+	// An optional signed remainder retains sub-cent credits in millionths.
+	RemainderMicros int64  `json:",omitempty"`
+	Notes           string `json:",omitempty"`
 }
 type BillingProvider interface {
 	Balance(context.Context, Account) (int64, error)
 }
 type Server struct {
+	Tariff                                                                              *Tariff `json:",omitempty"`
 	ID, Name, Account, Host, User, Auth, Region, Spec, Tags, Notes, Fingerprint, Secret string
 	Port                                                                                int
 }
 type Script struct{ ID, Name, Command string }
 type Settings struct {
-	CNY, EUR                                   float64
+	CNY, EUR, JPY                              float64
 	Channel, URL, Target, SMTP, User, Password string
 }
 type Backup struct {
@@ -139,7 +144,10 @@ func id(s string) string {
 func storeAccount(tx *sql.Tx, a Account) error {
 	_, e := time.Parse(time.DateOnly, a.Start)
 	_, f := time.Parse(time.DateOnly, a.End)
-	if e != nil || f != nil || a.Start > a.End || a.Name == "" || a.Total <= 0 || a.Balance < 0 || a.Balance > a.Total || a.Provider == "" || (a.Currency != "USD" && a.Currency != "CNY" && a.Currency != "EUR") {
+	if (a.Start != "" && e != nil) || f != nil || a.Start > a.End || a.Total < 0 || a.Balance < 0 ||
+		a.RemainderMicros < -5000 || a.RemainderMicros >= 5000 || (a.Balance == 0 && a.RemainderMicros < 0) ||
+		(a.Total > 0 && (a.Balance > a.Total || (a.Balance == a.Total && a.RemainderMicros > 0))) ||
+		len(a.Notes) > 6000 || a.Provider == "" || (a.Currency != "USD" && a.Currency != "CNY" && a.Currency != "EUR" && a.Currency != "JPY") {
 		return errors.New("请核对账户、日期与余额")
 	}
 	if strings.TrimSpace(a.Name) == "" {
@@ -150,6 +158,9 @@ func storeAccount(tx *sql.Tx, a Account) error {
 			return errors.New("请设置计费起点和费率")
 		}
 		for _, r := range p.Rates {
+			if r.Unit != "" && r.Unit != "GB" && r.Unit != "GiB" {
+				return errors.New("请核对出站流量单位")
+			}
 			if min(r.Monthly, r.Price, r.GB, r.DailyGB) < 0 {
 				return errors.New("费率和用量不能为负")
 			}
@@ -168,6 +179,9 @@ var hostRE = regexp.MustCompile("^[a-zA-Z0-9:._-]+$")
 var userRE = regexp.MustCompile("^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$")
 
 func storeServer(tx *sql.Tx, s Server) error {
+	if s.Tariff != nil && !s.Tariff.valid() {
+		return errors.New("请核对服务器资费、币种和计费单位")
+	}
 	if s.Name == "" || !hostRE.MatchString(s.Host) || strings.HasPrefix(s.Host, "-") || !userRE.MatchString(s.User) || s.Port < 1 || s.Port > 65535 || (s.Auth != "password" && s.Auth != "key") {
 		return errors.New("请核对主机、端口、用户和认证方式")
 	}
@@ -252,9 +266,38 @@ func mutate(w W, r R, path string) {
 		}
 	} else {
 		switch a.Kind {
+		case "tariffs":
+			t := a.Server.Tariff
+			if t == nil || !t.valid() {
+				fail(w, "请核对服务器资费、币种和计费单位")
+				return
+			}
+			res, err := db.Exec("UPDATE servers SET body=json_set(body,'$.Tariff',json(?)) WHERE id=?", encode(t), a.ID)
+			check(err)
+			updated, err := res.RowsAffected()
+			check(err)
+			if updated != 1 {
+				fail(w, "服务器已不存在，请刷新")
+				return
+			}
+			send(w, true)
+			return
 		case "accounts":
 			b.Accounts = []Account{a.Account}
 		case "servers":
+			// Ordinary server edits (including older browser tabs) must not
+			// overwrite separately managed prices. Imports restore them below.
+			if a.Server.ID != "" {
+				var prev struct{ Tariff *Tariff }
+				var body string
+				err := db.QueryRow("SELECT body FROM servers WHERE id=?", a.Server.ID).Scan(&body)
+				if err == nil {
+					check(json.Unmarshal([]byte(body), &prev))
+					a.Server.Tariff = prev.Tariff
+				} else if err != sql.ErrNoRows {
+					check(err)
+				}
+			}
 			b.Servers = []Server{a.Server}
 		case "scripts":
 			s := a.Script
@@ -270,7 +313,7 @@ func mutate(w W, r R, path string) {
 			if v.Channel == "PushPlus" {
 				v.URL = strings.TrimSpace(v.URL)
 			}
-			if v.CNY <= 0 || v.EUR <= 0 {
+			if v.CNY <= 0 || v.EUR <= 0 || v.JPY < 0 {
 				fail(w, "汇率必须大于零")
 				return
 			}
@@ -321,9 +364,9 @@ func seed() {
 	check(e)
 	day := func(n int) string { return time.Now().AddDate(0, 0, n).Format(time.DateOnly) }
 	for _, a := range []Account{
-		{nil, "gcp", "GCP 免费试用", "Google Cloud", "USD", day(-76), day(14), 30000, 18640},
-		{nil, "azure", "Azure 学生认证", "Microsoft Azure", "USD", day(-137), day(228), 10000, 7235},
-		{nil, "aws", "AWS 试用抵扣金", "AWS", "USD", day(-84), day(6), 10000, 1280},
+		{ID: "gcp", Name: "GCP 免费试用", Provider: "Google Cloud", Currency: "USD", Start: day(-76), End: day(14), Total: 30000, Balance: 18640},
+		{ID: "azure", Name: "Azure 学生认证", Provider: "Microsoft Azure", Currency: "USD", Start: day(-137), End: day(228), Total: 10000, Balance: 7235},
+		{ID: "aws", Name: "AWS 试用抵扣金", Provider: "AWS", Currency: "USD", Start: day(-84), End: day(6), Total: 10000, Balance: 1280},
 	} {
 		check(storeAccount(tx, a))
 	}

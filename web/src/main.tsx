@@ -123,7 +123,7 @@ function LoginPage({ info, done }: { info: Login; done: () => Promise<void> }) {
             required
             placeholder="6 位动态码"
             value={code}
-            onChange={(e) => setCode(e.target.value)}
+            onChange={(e) => setCode(e.target.value.replace(/\s/g, ""))}
           />
         )}
         <label className="flex gap-2 items-center text-sm">

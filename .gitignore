@@ -6,6 +6,15 @@
 *.pem
 *.pfx
 *.p12
+*.ppk
+.ssh/
+id_rsa
+id_ed25519
+public.id
+realip.conf
+*.local.conf
+*.local.ps1
+*.local.bat
 
 # Local runtime data
 *.log
@@ -14,6 +23,12 @@
 *.db
 *.db-wal
 *.db-shm
+*.db-journal
+clouddeck*.json
+accounts.json
+backups/
+*.bak
+*.bak.*
 
 # OS metadata
 Thumbs.db

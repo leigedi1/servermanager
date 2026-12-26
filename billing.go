@@ -14,8 +14,30 @@ import (
 
 type Rate struct {
 	Name                        string
+	Unit                        string `json:",omitempty"`
 	Monthly, Price, GB, DailyGB float64
 }
+
+// Tariffs are estimates, independent of an account's credit ledger. Compute
+// uses Period, Disk and IPv4 are monthly, and Egress applies to billable units.
+type Tariff struct {
+	Currency, Period, DiskName, Network, Unit, Note string
+	Compute, Disk, IPv4                             float64
+	Egress                                          *float64
+	Pending                                         bool
+}
+
+func (t Tariff) valid() bool {
+	if (t.Currency != "USD" && t.Currency != "CNY" && t.Currency != "EUR") ||
+		(t.Period != "hour" && t.Period != "month" && t.Period != "year") ||
+		(t.Unit != "GB" && t.Unit != "GiB") ||
+		len(t.DiskName) > 256 || len(t.Network) > 256 || len(t.Note) > 4096 {
+		return false
+	}
+	valid := func(v float64) bool { return v >= 0 && v <= 1e9 }
+	return valid(t.Compute) && valid(t.Disk) && valid(t.IPv4) && (t.Egress == nil || valid(*t.Egress))
+}
+
 type Pricing struct {
 	Since string
 	Rates []Rate

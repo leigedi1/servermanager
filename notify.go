@@ -134,7 +134,12 @@ func (h *alertHistory) pending(v Settings, ms map[string]Metric, now time.Time) 
 		a.Balance = a.available(now)
 		end, _ := time.Parse(time.DateOnly, a.End)
 		days := int(end.Sub(today).Hours() / 24)
-		ratio := float64(a.Balance) / float64(a.Total)
+		ratio := 1.0
+		if a.Total > 0 {
+			ratio = float64(a.Balance) / float64(a.Total)
+		} else if a.Balance == 0 {
+			ratio = 0
+		}
 		if days < 30 || ratio < 0.2 {
 			level := "预警"
 			if days < 7 || ratio < 0.05 {

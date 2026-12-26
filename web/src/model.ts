@@ -1,5 +1,6 @@
 export type Rate = {
   Name: string;
+  Unit?: "GB" | "GiB";
   Monthly: number;
   Price: number;
   GB: number;
@@ -15,8 +16,27 @@ export type Account = {
   End: string;
   Total: number;
   Balance: number;
+  RemainderMicros?: number;
+  Notes?: string;
 };
+export type Tariff = {
+  Currency: string;
+  Period: "hour" | "month" | "year";
+  Compute: number;
+  DiskName: string;
+  Disk: number;
+  IPv4: number;
+  Network: string;
+  Egress: number | null;
+  Unit: "GB" | "GiB";
+  Note: string;
+  Pending: boolean;
+};
+export const monthlyCompute = (t: Tariff) =>
+  t.Compute * { hour: 730, month: 1, year: 1 / 12 }[t.Period];
+export const monthlyFixed = (t: Tariff) => monthlyCompute(t) + t.Disk + t.IPv4;
 export type Server = {
+  Tariff?: Tariff;
   ID: string;
   Name: string;
   Account: string;
@@ -57,6 +77,7 @@ export type Script = { ID: string; Name: string; Command: string };
 export type Config = {
   CNY: number;
   EUR: number;
+  JPY: number;
   Channel: string;
   URL: string;
   Target: string;
@@ -118,7 +139,8 @@ export function money(n: number, c = "USD") {
     fmt = new Intl.NumberFormat("en-US", {
       style: "currency",
       currency: c,
-      currencyDisplay: "narrowSymbol",
+      currencyDisplay: c === "JPY" ? "code" : "narrowSymbol",
+      maximumFractionDigits: 2,
     });
     currencyFormats.set(c, fmt);
   }
@@ -135,11 +157,32 @@ export function bill(a: Account) {
     ) * 100,
   );
 }
-export const balance = (a: Account) => Math.max(0, a.Balance - bill(a));
+export const recorded = (a: Account) =>
+  (a.Balance * 10000 + (a.RemainderMicros ?? 0)) / 10000;
+export const balance = (a: Account) => Math.max(0, recorded(a) - bill(a));
+export function creditTotals(accounts: Account[], settings: Config) {
+  let usd = 0,
+    yen = 0;
+  for (const a of accounts) {
+    if (days(a) < 0) continue;
+    if (a.Currency === "JPY" && !settings.JPY) {
+      yen += balance(a);
+      continue;
+    }
+    const rate =
+      a.Currency === "CNY" || a.Currency === "EUR" || a.Currency === "JPY"
+        ? settings[a.Currency]
+        : 1;
+    usd += balance(a) / rate;
+  }
+  return { usd, yen };
+}
 export const level = (a: Account) =>
-  days(a) < 7 || balance(a) / a.Total < 0.05
+  days(a) < 7 ||
+  balance(a) === 0 ||
+  (a.Total > 0 && balance(a) / a.Total < 0.05)
     ? "red"
-    : days(a) < 30 || balance(a) / a.Total < 0.2
+    : days(a) < 30 || (a.Total > 0 && balance(a) / a.Total < 0.2)
       ? "orange"
       : "";
 export const left = (a: Account) =>
@@ -153,6 +196,8 @@ export const uptime = (n: number) =>
 export const rate = (n: number) =>
   n >= 1024 ? (n / 1024).toFixed(1) + " MB/s" : n + " KB/s";
 export function estimate(a: Account) {
+  if (!a.Pricing && (!a.Start || !a.Total))
+    return balance(a) === 0 ? "余额已耗尽" : "手动核对余额 · 暂不推算日均消耗";
   const avg = a.Pricing
     ? a.Pricing.Rates.reduce(
         (sum, r) => sum + (r.Monthly * 24) / 730 + r.Price * r.DailyGB,

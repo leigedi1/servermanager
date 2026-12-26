@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
@@ -11,11 +12,22 @@ import (
 	"golang.org/x/crypto/bcrypt"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
+	"time"
 )
 
 var key []byte
 var authLock sync.Mutex
+
+// Only the latest QR code issued to this single administrator may be used.
+// Access is serialized by authLock. Pending enrollment never reaches SQLite.
+type enrollment struct {
+	session, challenge, secret string
+	expires                    time.Time
+}
+
+var pendingOTP enrollment
 
 func random(n int) []byte { b := make([]byte, n); _, e := rand.Read(b); check(e); return b }
 
@@ -53,25 +65,22 @@ func openSecret(s, tag string) string {
 	}
 	return v
 }
-func cookieName() string {
-	if demo {
-		return "deck_demo"
-	}
-	return "deck"
-}
 func token(r R) string {
-	c, e := r.Cookie(cookieName())
+	c, e := r.Cookie(sessionCookie(r).Name)
 	if e != nil {
 		return ""
 	}
-	v, ok := unpack(key, c.Value, "session")
+	v, ok := unpack(key, c.Value, sessionTag(r))
 	if !ok {
 		return ""
 	}
 	h := sha256.Sum256([]byte(v))
 	return b64.EncodeToString(h[:])
 }
-func valid(t string) bool {
+func valid(ctx context.Context, t string) bool {
+	if id := publicID(ctx); id != "" && id != gatewayID() {
+		return false
+	}
 	var i int
 	return t != "" && db.QueryRow("SELECT 1 FROM sessions WHERE token=? AND expires>unixepoch()", t).Scan(&i) == nil
 }
@@ -92,8 +101,12 @@ func login(w W, r R) {
 	authLock.Lock()
 	defer authLock.Unlock()
 	name, h, otp := admin()
+	if h == "" && publicID(r.Context()) != "" {
+		http.Error(w, "请先通过 SSH 隧道创建管理员", http.StatusForbidden)
+		return
+	}
 	if r.Method == "GET" {
-		send(w, map[string]bool{"Setup": h == "", "Demo": demo, "Logged": valid(token(r)), "OTP": otp != ""})
+		send(w, map[string]bool{"Setup": h == "", "Demo": demo, "Logged": valid(r.Context(), token(r)), "OTP": otp != ""})
 		return
 	}
 	var a struct {
@@ -120,7 +133,7 @@ func login(w W, r R) {
 		h = hash(a.Password)
 		exec("INSERT INTO admin VALUES(1,?,?,'')", name, h)
 	}
-	ok := bcrypt.CompareHashAndPassword([]byte(h), []byte(a.Password)) == nil && name == a.Name && (otp == "" || totp.Validate(a.Code, openSecret(otp, "otp")))
+	ok := bcrypt.CompareHashAndPassword([]byte(h), []byte(a.Password)) == nil && name == a.Name && (otp == "" || totp.Validate(strings.TrimSpace(a.Code), openSecret(otp, "otp")))
 	exec("INSERT INTO logs VALUES(unixepoch(),?,?)", ip, ok)
 	exec("DELETE FROM logs WHERE rowid <= (SELECT max(rowid)-500 FROM logs)")
 	if !ok {
@@ -136,34 +149,59 @@ func login(w W, r R) {
 	}
 	exec("DELETE FROM sessions WHERE expires<=unixepoch()")
 	exec("INSERT INTO sessions VALUES(?,unixepoch()+?)", b64.EncodeToString(sum[:]), ttl)
-	http.SetCookie(w, &http.Cookie{Name: cookieName(), Value: seal(key, raw, "session"), Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: r.TLS != nil, MaxAge: age})
+	cookie := sessionCookie(r)
+	cookie.Value, cookie.MaxAge = seal(key, raw, sessionTag(r)), age
+	http.SetCookie(w, cookie)
 	send(w, true)
 }
 func security(w W, r R) {
 	authLock.Lock()
 	defer authLock.Unlock()
-	var a struct{ Action, Password, New, Secret, Code string }
-	if !read(r, &a) || !valid(token(r)) {
+	var a struct{ Action, Password, New, Challenge, Code string }
+	current := token(r)
+	if !read(r, &a) || !valid(r.Context(), current) {
 		fail(w, "无效请求")
 		return
 	}
 	name, h, otp := admin()
+	if demo && a.Action != "logout" && a.Action != "kick" {
+		fail(w, "演示模式不支持修改密码或两步验证")
+		return
+	}
 	switch a.Action {
 	case "logout":
-		exec("DELETE FROM sessions WHERE token=?", token(r))
-		http.SetCookie(w, &http.Cookie{Name: cookieName(), Path: "/", HttpOnly: true, MaxAge: -1})
+		if pendingOTP.session == current {
+			pendingOTP = enrollment{}
+		}
+		exec("DELETE FROM sessions WHERE token=?", current)
+		cookie := sessionCookie(r)
+		cookie.MaxAge = -1
+		http.SetCookie(w, cookie)
 	case "kick":
-		exec("DELETE FROM sessions WHERE token<>?", token(r))
+		if pendingOTP.session != current {
+			pendingOTP = enrollment{}
+		}
+		exec("DELETE FROM sessions WHERE token<>?", current)
 	case "generate":
-		k, e := totp.Generate(totp.GenerateOpts{Issuer: "CloudDeck", AccountName: name})
-		check(e)
-		send(w, map[string]string{"Secret": k.Secret(), "URL": k.URL()})
-		return
-	default:
-		if demo || bcrypt.CompareHashAndPassword([]byte(h), []byte(a.Password)) != nil {
-			fail(w, "请核对当前密码，演示模式不可修改")
+		if otp != "" {
+			fail(w, "已开启两步验证，请刷新页面查看")
 			return
 		}
+		k, e := totp.Generate(totp.GenerateOpts{Issuer: "CloudDeck", AccountName: name})
+		check(e)
+		pendingOTP = enrollment{current, b64.EncodeToString(random(24)), k.Secret(), time.Now().Add(10 * time.Minute)}
+		send(w, map[string]string{"Secret": k.Secret(), "URL": k.URL(), "Challenge": pendingOTP.challenge})
+		return
+	default:
+		if a.Password == "" {
+			fail(w, "请输入当前 CloudDeck 登录密码")
+			return
+		}
+		if bcrypt.CompareHashAndPassword([]byte(h), []byte(a.Password)) != nil {
+			fail(w, "当前 CloudDeck 登录密码不正确，请重新输入")
+			return
+		}
+		a.Code = strings.TrimSpace(a.Code)
 		switch a.Action {
 		case "password":
 			if !good(a.New) {
@@ -171,23 +209,37 @@ func security(w W, r R) {
 				return
 			}
 			exec("UPDATE admin SET hash=?", hash(a.New))
-		case "enable":
-			if otp != "" || a.Secret == "" || !totp.Validate(a.Code, a.Secret) {
-				fail(w, "动态码无效")
+		case "enable", "disable":
+			enabling := a.Action == "enable"
+			if enabling != (otp == "") {
+				fail(w, "两步验证状态已更改，请刷新页面")
 				return
 			}
-			exec("UPDATE admin SET otp=?", seal(key, a.Secret, "otp"))
-		case "disable":
-			if otp == "" || !totp.Validate(a.Code, openSecret(otp, "otp")) {
-				fail(w, "动态码无效")
+			var secret string
+			if enabling {
+				if pendingOTP.session != current || pendingOTP.challenge != a.Challenge || !time.Now().Before(pendingOTP.expires) {
+					fail(w, "二维码已失效，请重新生成并扫码")
+					return
+				}
+				secret = pendingOTP.secret
+			} else {
+				secret = openSecret(otp, "otp")
+			}
+			if len(a.Code) != 6 || !totp.Validate(a.Code, secret) {
+				fail(w, "动态码不正确或已过期，请输入认证器中最新的 6 位数字")
 				return
 			}
-			exec("UPDATE admin SET otp=''")
+			value := ""
+			if enabling {
+				value = seal(key, secret, "otp")
+			}
+			exec("UPDATE admin SET otp=?", value)
 		default:
 			fail(w, "未知操作")
 			return
 		}
-		exec("DELETE FROM sessions WHERE token<>?", token(r))
+		pendingOTP = enrollment{}
+		exec("DELETE FROM sessions WHERE token<>?", current)
 	}
 	send(w, true)
 }

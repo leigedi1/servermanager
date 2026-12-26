@@ -27,12 +27,14 @@ import {
 } from "lucide-react";
 import { motion, useIsPresent } from "motion/react";
 import { Trend } from "./trend";
+import { TariffCard, TariffEditor } from "./tariff";
 import {
   api,
   copySSH,
   timeLabel,
   date,
   estimate,
+  recorded,
   rate,
   saveFile,
   sshCmd,
@@ -164,6 +166,7 @@ const templates: [string, string, number, number][] = [
   ["Google Cloud", "GCP 免费试用", 300, 90],
   ["Microsoft Azure", "Azure 学生认证", 100, 365],
   ["AWS", "AWS 试用抵扣金", 100, 90],
+  ["阿里云", "阿里云代金券", 0, 365],
   ["Oracle Cloud", "Oracle Cloud", 300, 30],
   ["DigitalOcean", "DigitalOcean", 200, 60],
   ["Vultr", "Vultr", 100, 30],
@@ -174,7 +177,7 @@ function preset([Provider, Name, n, d]: (typeof templates)[number]) {
     ID: "",
     Name,
     Provider,
-    Currency: "USD",
+    Currency: Provider === "阿里云" ? "CNY" : "USD",
     Start: date(),
     End: date(d),
     Total: n * 100,
@@ -210,7 +213,7 @@ function AccountForm({ p, id }: FormProps) {
       <Select
         label="币种"
         value={a.Currency}
-        options={["USD", "CNY", "EUR"].map((c) => [c])}
+        options={["USD", "CNY", "EUR", "JPY"].map((c) => [c])}
         change={(Currency) => set({ ...a, Currency })}
       />
       <div className="pair">
@@ -218,29 +221,44 @@ function AccountForm({ p, id }: FormProps) {
           <Field
             key={k}
             label={
-              k === "Total" ? "总额度" : a.Pricing ? "核对时余额" : "剩余金额"
+              k === "Total"
+                ? "总额度（未知可留空）"
+                : a.Pricing
+                  ? "核对时余额"
+                  : "剩余金额"
             }
           >
             <input
               key={revision + a.Provider + (a.Pricing ? "estimate" : "manual")}
               type="number"
-              required
+              required={k === "Balance"}
               min={k === "Total" ? 0.01 : 0}
-              step=".01"
-              defaultValue={a[k] / 100}
-              onChange={(e) =>
-                set({ ...a, [k]: Math.round(Number(e.target.value) * 100) })
+              step={k === "Total" ? ".01" : ".000001"}
+              defaultValue={
+                k === "Total"
+                  ? a.Total / 100 || ""
+                  : Number((recorded(a) / 100).toFixed(6))
               }
+              onChange={(e) => {
+                const micros = Math.round(Number(e.target.value) * 1e6);
+                const cents = Math.round(micros / 1e4);
+                set({
+                  ...a,
+                  [k]: cents,
+                  ...(k === "Balance"
+                    ? { RemainderMicros: micros - cents * 1e4 }
+                    : {}),
+                });
+              }}
             />
           </Field>
         ))}
       </div>
       <div className="pair">
-        <Field label="开始日期">
+        <Field label="开始日期（选填）">
           <input
             type="date"
             value={a.Start}
-            required
             onChange={(e) => {
               const Start = e.target.value;
               set({
@@ -259,6 +277,7 @@ function AccountForm({ p, id }: FormProps) {
         </Field>
         {field("End", "到期日期", "date", true)}
       </div>
+      {field("Notes", "核对记录与费用说明", "area")}
       <Billing
         key={a.Provider}
         a={a}
@@ -268,7 +287,7 @@ function AccountForm({ p, id }: FormProps) {
         }}
         p={p}
       />
-      {a.Start && a.End && a.Total > 0 && (
+      {a.End && (
         <div className="info stack">
           <Credit a={a} />
           <small>{estimate(a)}</small>
@@ -430,6 +449,7 @@ function Detail({ p, s }: { p: Props; s: Server }) {
         </div>
         <div>运行时长　{online ? uptime(m.Uptime) : "—"}</div>
       </div>
+      <TariffCard p={p} s={s} />
       {a ? (
         <button
           className="info stack text-left"
@@ -774,6 +794,8 @@ export function Drawer({ p, panel: { type, id } }: { p: Props; panel: Panel }) {
           <ServerForm p={p} id={id} />
         ) : type === "详情" && s ? (
           <Detail p={p} s={s} />
+        ) : type === "基本资费" && s ? (
+          <TariffEditor p={p} s={s} />
         ) : type === "脚本" ? (
           <ScriptForm p={p} id={id} />
         ) : type === "执行" ? (

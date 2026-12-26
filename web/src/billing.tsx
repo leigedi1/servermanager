@@ -4,6 +4,7 @@ import {
   balance,
   bill,
   money,
+  monthlyFixed,
   type Account,
   type Props,
   type Rate,
@@ -39,6 +40,14 @@ export function Billing({
     [status, report] = useState("");
   const google = a.Provider === "Google Cloud";
   const rates = plan?.Rates || [];
+  const linked = p.data.Servers.filter(
+    (s) =>
+      a.ID &&
+      s.Account === a.ID &&
+      s.Tariff &&
+      !s.Tariff.Pending &&
+      s.Tariff.Currency === a.Currency,
+  );
   const setRates = (Rates: Rate[]) =>
     set({
       ...a,
@@ -78,7 +87,7 @@ export function Billing({
             "。确认账单覆盖完整试用期？应用后将关闭本地估算，保存后生效。",
         )
       )
-        set({ ...a, Balance: remaining, Pricing: null });
+        set({ ...a, Balance: remaining, RemainderMicros: 0, Pricing: null });
     } catch (e) {
       report(String(e));
     } finally {
@@ -127,12 +136,14 @@ export function Billing({
                 <button
                   type="button"
                   className="btn"
-                  disabled={busy || !token}
+                  disabled={busy || !token || (google && !a.Total)}
                   onClick={fetchBill}
                 >
                   {busy ? "查询中…" : "查询官方数据"}
                 </button>
-                <small>{status}</small>
+                <small>
+                  {google && !a.Total ? "推算剩余赠金前需填写总额度" : status}
+                </small>
               </>
             )}
           </div>
@@ -145,7 +156,11 @@ export function Billing({
           onChange={(e) =>
             e.target.checked
               ? setRates([
-                  blank(p.data.Servers.find((s) => s.Account === a.ID)?.Name),
+                  blank(
+                    a.ID
+                      ? p.data.Servers.find((s) => s.Account === a.ID)?.Name
+                      : "",
+                  ),
                 ])
               : set({ ...a, Pricing: null })
           }
@@ -174,7 +189,7 @@ export function Billing({
           </label>
           <small>
             固定费按每月 730
-            小时分摊。流量填写核对后的实际累计用量，或按日均用量推算。单价与账户币种一致。
+            小时分摊。流量仅填扣除共享免费额度后的计费用量，或按日均计费用量推算。单价与账户币种一致。
           </small>
           {rates.map((r, i) => (
             <div key={i} className="info stack">
@@ -194,7 +209,37 @@ export function Billing({
                   </button>
                 )}
               </div>
-              {google && a.Currency === "USD" && (
+              {linked.length > 0 && (
+                <label className="field">
+                  从已绑定服务器复制费率（清空本项用量）
+                  <select
+                    value=""
+                    onChange={(event) => {
+                      const server = linked.find(
+                        (s) => s.ID === event.target.value,
+                      );
+                      const t = server?.Tariff;
+                      if (server && t)
+                        change(i, {
+                          ...blank(server.Name),
+                          Monthly: Number(monthlyFixed(t).toFixed(9)),
+                          Price: t.Egress ?? 0,
+                          Unit: t.Unit,
+                        });
+                    }}
+                  >
+                    <option value="" disabled>
+                      选择服务器 · 仅复制一次
+                    </option>
+                    {linked.map((s) => (
+                      <option key={s.ID} value={s.ID}>
+                        {s.Name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {p.demo && google && a.Currency === "USD" && (
                 <button
                   type="button"
                   className="btn"
@@ -204,6 +249,7 @@ export function Billing({
                       Name: "东京 E2 · 2 GB / 10 GB 平衡盘 · Premium",
                       Monthly: 13.23,
                       Price: 0.12,
+                      Unit: "GB",
                     })
                   }
                 >
@@ -217,9 +263,9 @@ export function Billing({
                       {
                         [
                           "固定月费",
-                          "每 GB 出站费",
-                          "累计计费 GB",
-                          "预计 GB / 天",
+                          "每 " + (r.Unit || "GB") + " 出站费",
+                          "累计计费 " + (r.Unit || "GB"),
+                          "预计 " + (r.Unit || "GB") + " / 天",
                         ][j]
                       }
                       <input

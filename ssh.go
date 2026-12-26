@@ -65,7 +65,7 @@ func watch(ctx context.Context, t string, stop func()) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if !valid(t) {
+			if !valid(ctx, t) {
 				stop()
 				return
 			}
@@ -187,7 +187,7 @@ func remote(w W, r R, op string) {
 	if op == "run" {
 		results := map[string]string{}
 		for _, id := range a.IDs {
-			if !valid(token(r)) || r.Context().Err() != nil {
+			if !valid(r.Context(), token(r)) || r.Context().Err() != nil {
 				break
 			}
 			c, e := connect(server(id), nil)

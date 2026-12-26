@@ -80,7 +80,7 @@ curl -fsS http://127.0.0.1:8787/api/login
 
 ## 4. 从电脑连接并创建管理员
 
-当前版本只监听服务器回环地址，并校验请求的 Host 和 Origin。**不要在安全组或防火墙放行 8787，不要直接用公网 IP 或域名访问面板。** 保留现有 SSH 入口，建议只允许可信来源连接。使用 [OpenSSH 本地端口转发](https://man.openbsd.org/ssh.1) 访问，SSE 监控和 Web SSH 共用这条隧道。
+CloudDeck 只监听服务器回环地址，并校验请求的 Host 和 Origin。**不要在安全组或防火墙放行 8787。** 默认使用 [OpenSSH 本地端口转发](https://man.openbsd.org/ssh.1) 访问，SSE 监控和 Web SSH 共用这条隧道。完成初始化后可选用下面的 HTTPS 入口。
 
 完成上一步后可在远端输入 `exit` 回到原来的 PowerShell 窗口，使用第 1 节的变量。若换了窗口，请先重新设置 `$Remote`、`$Port`。
 
@@ -95,7 +95,28 @@ ssh -N -T -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -p $Port -L 127.
 3. 添加云账户和服务器。SSH 主机指纹要与目标主机可信控制台里的指纹比对。远端 Linux 采集使用 shell、awk、df、cut 和 /proc。管理机需能出站连接目标 SSH 端口，目标安全组需允许管理机的实际出口地址。
 4. 确认面板显示实时同步，约每 4 秒更新。账户余额默认手动录入，可按资源费率估算。需要微信提醒时在「汇率与通知」选择 PushPlus，填写 Token，按需测试，再保存。
 
-> 直接配置公网反向代理可能导致 API 返回 403、登录失败或终端无法连接。当前版本未实现可信代理与对外域名配置。请勿关闭来源校验或强制伪造 Origin。若本地已有另一个个人实例，建议用独立浏览器配置文件访问，避免同名 Cookie 相互覆盖。
+> 反向代理应保留原始 Origin。若本地已有另一个个人实例，建议用独立浏览器配置文件访问，避免同名 Cookie 相互覆盖。
+
+### 可选的公网 HTTPS 开关
+
+公网模式让任何人都能访问登录页。请先通过隧道创建管理员，建议启用两步验证。开关状态保存在服务器上，重启仍生效。首次配置需要从源码目录单独取用 `deploy/` 下的网关文件，默认压缩包仅包含基础服务。
+
+1. 使用有独立 HTTPS 证书的专用域名。在同一台服务器创建 root 管理的 `/etc/clouddeck/`（0755），把完整域名写入 `/etc/clouddeck/host`。安装 `deploy/clouddeck-access.sh` 为 root 拥有的 `/usr/local/sbin/clouddeck-access`（0755）。不要手动创建 `public.id`。
+2. 在 `systemctl edit clouddeck` 的 `[Service]` 段设置 `Environment=CLOUDDECK_PUBLIC_HOST=你的完整域名` 和 `Environment=CLOUDDECK_PUBLIC_GATE=/etc/clouddeck/public.id`。重新加载 systemd 并重启 CloudDeck。
+3. 将 `deploy/clouddeck-http.conf` 放到 Nginx 的 `http` 配置目录。将 `deploy/clouddeck-location.conf.template` 中的 `PUBLIC_HOST` 全部替换为完整域名，检查证书和验证目录，再安装为独立站点。直连时留空 `/etc/clouddeck/realip.conf`。使用 Cloudflare 时，在此文件中设置 `real_ip_header CF-Connecting-IP;`，用 [Cloudflare 公布的地址段](https://www.cloudflare.com/ips/) 逐条配置 [set_real_ip_from](https://nginx.org/en/docs/http/ngx_http_realip_module.html)，定期更新。保持 HTTPS 回源，禁用面板缓存。
+4. 执行 `sudo nginx -t && sudo systemctl reload nginx`。默认应返回 PRIVATE。导航链接可指向该域名的 `/open`，它会按模式重定向到 HTTPS 首页或本地 18787 端口。
+
+如需在服务页显示当前模式，将 `deploy/clouddeck-nav.conf.template` 里的 `NAV_HOST` 替换为导航站主域名（不带协议和 www），把该段加入面板的 HTTPS `server` 块，检查并重载 Nginx。导航卡片的 `<a>` 使用 `id="clouddeck-entry"` 和面板的 HTTPS `/open?via=service` 地址。在卡片内放置 `<span id="clouddeck-mode">自动选择</span>`，在卡片之后加载 `deploy/clouddeck-nav.js`。
+
+卡片通过只读的 `/entry-mode` 显示当前模式。每次点击都由 `/open` 重新读取服务器开关，提示加载失败时仍可跳转。两个地址都应禁用 CDN 缓存。关闭公网后，请在当前电脑开启 SSH 隧道再访问。
+
+| SSH 中的操作 | 作用 |
+|---|---|
+| `sudo /usr/local/sbin/clouddeck-access status` | 检查公网状态 |
+| `sudo /usr/local/sbin/clouddeck-access on` | 开启公网并检查 HTTPS 回源。检查失败自动关闭 |
+| `sudo /usr/local/sbin/clouddeck-access off` | 立即拒绝新的公网请求，使公网会话失效。实时流和终端会在下一轮校验时断开 |
+
+Windows 菜单使用 Git for Windows 的 SSH 客户端和已核验的主机指纹。桌面 BAT 调用本地的 `CloudDeck.ps1`，参数为 `-Target 用户名@服务器 -IdentityFile 密钥路径 -PublicHost 完整域名`。Windows PowerShell 5.1 请使用带 BOM 的 UTF-8 保存助手脚本。开关命令需要当前 SSH 用户能执行 `sudo -n /usr/local/sbin/clouddeck-access`。关闭本地隧道或退出菜单不会修改公网状态。
 
 ## 5. 常用运维命令
 

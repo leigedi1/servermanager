@@ -2,6 +2,7 @@
 
 ## 目录
 - main.go 负责 HTTP 入口、静态文件嵌入和路由。auth.go 管理登录和会话。
+- gateway.go 校验可选 HTTPS 网关的来源和开关状态。公网与隧道使用独立的会话 Cookie。
 - store.go 负责 SQLite、资产管理、备份与计费扩展。monitor.go 负责模型采集和 SSE。
 - ssh.go 负责主机指纹、交互式终端、批量命令和 SFTP。notify.go 负责告警。
 - web/src 为 React 源码，web/dist 为嵌入产物。build.ps1 和 build.sh 生成 bin 下的单文件。
@@ -12,15 +13,15 @@
 Vite 完成动态导入和资源路径解析后，web/compress.mjs 为 JS 和 CSS 生成 gzip 副本，Go embed 同时打包原始文件。HTML 每次重新验证，带内容哈希的静态文件允许长期缓存。应用字体和图标均随程序分发，加载面板无需访问外部 CDN。
 
 ## SQLite 表
-单管理员模型。资产使用文本 UUID，JSON 保存可扩展配置，敏感字段单独密封。金额使用最小货币单位的整数，日期为 YYYY-MM-DD，时间戳为 Unix 秒。
+单管理员模型。资产使用文本 UUID，JSON 保存可扩展配置，敏感字段单独密封。账户总额和余额以百分之一货币单位的整数保存，余额另有可选的有符号余数 RemainderMicros（百万分之一单位）。总额为 0 表示未知。日期为 YYYY-MM-DD，时间戳为 Unix 秒。
 |表|字段及约束|
 |---|---|
 |admin|id=1，name，hash，otp 加密种子|
 |sessions|token 主键（随机令牌的 SHA-256），expires|
 |logs|ts，ip，ok|
-|accounts|id 主键，body（名称、厂商、币种、总额、余额、起止日期）|
+|accounts|id 主键，body（名称、厂商、币种、总额、余额、起止日期、核对备注和可选估算费率）|
 |ledger|account 外键级联删除，ts，balance|
-|servers|id 主键，account 可空外键，body（连接信息、规格、标签、指纹），secret 加密凭据|
+|servers|id 主键，account 可空外键，body（连接信息、规格、标签、指纹、基本资费），secret 加密凭据|
 |scripts|id 主键，body（名称、命令）|
 |settings|id=1，body（加密通知配置、汇率）|
 
