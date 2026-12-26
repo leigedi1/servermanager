@@ -41,6 +41,7 @@ type Settings struct {
 type Backup struct {
 	Accounts []Account
 	Servers  []Server
+	Domains  []Domain
 }
 type Envelope struct{ Salt, Data string }
 
@@ -81,9 +82,14 @@ func initDB(dir string) {
  CREATE TABLE IF NOT EXISTS ledger(account TEXT REFERENCES accounts(id) ON DELETE CASCADE,ts INTEGER,balance INTEGER);
  CREATE TABLE IF NOT EXISTS servers(id TEXT PRIMARY KEY,account TEXT REFERENCES accounts(id),body TEXT,secret TEXT);
  CREATE TABLE IF NOT EXISTS scripts(id TEXT PRIMARY KEY,body TEXT);
+ CREATE TABLE IF NOT EXISTS domains(id TEXT PRIMARY KEY,name TEXT UNIQUE NOT NULL,body TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS notices(id TEXT PRIMARY KEY,body TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS cf_config(id INTEGER PRIMARY KEY CHECK(id=1),secret TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS dns_cache(domain TEXT PRIMARY KEY REFERENCES domains(id) ON DELETE CASCADE,name TEXT NOT NULL,source TEXT DEFAULT '',checked INTEGER DEFAULT 0,synced INTEGER DEFAULT 0,count INTEGER DEFAULT 0,error TEXT DEFAULT '',records TEXT DEFAULT '');
  CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY,body TEXT);`)
 	exec("INSERT OR IGNORE INTO settings VALUES(1,?)", seal(key, encode(Settings{CNY: 7.2, EUR: 0.93}), "settings"))
 	settings()
+	changed()
 }
 func settings() (v Settings) {
 	var s string
@@ -114,6 +120,8 @@ func server(id string) (v Server) {
 	return
 }
 func state(w W) {
+	writeLock.Lock()
+	defer writeLock.Unlock()
 	name, _, otp := admin()
 	v := settings()
 	v.Password = ""
@@ -133,7 +141,9 @@ func state(w W) {
 		logs = append(logs, l)
 	}
 	rows.Close()
-	send(w, map[string]any{"Name": name, "OTP": otp != "", "Settings": v, "Logs": logs, "Accounts": list[Account]("accounts"), "Servers": list[Server]("servers"), "Scripts": list[Script]("scripts")})
+	accounts, servers, domains := list[Account]("accounts"), list[Server]("servers"), list[Domain]("domains")
+	notices := reconcile(accounts, domains, servers)
+	send(w, map[string]any{"Name": name, "OTP": otp != "", "Settings": v, "Logs": logs, "Accounts": accounts, "Servers": servers, "Domains": domains, "DNS": dnsSummary(), "Cloudflare": cfSecret() != "", "Notices": notices, "Revision": revision.Load(), "Scripts": list[Script]("scripts")})
 }
 func id(s string) string {
 	if s == "" {
@@ -235,6 +245,7 @@ func mutate(w W, r R, path string) {
 			fail(w, "请先移除或转移关联的服务器")
 			return
 		}
+		changed()
 		send(w, true)
 		return
 	}
@@ -246,6 +257,7 @@ func mutate(w W, r R, path string) {
 		}
 		if path == "export" {
 			b.Accounts = list[Account]("accounts")
+			b.Domains = list[Domain]("domains")
 			b.Servers = list[Server]("servers")
 			for i, s := range b.Servers {
 				b.Servers[i] = server(s.ID)
@@ -280,6 +292,7 @@ func mutate(w W, r R, path string) {
 				fail(w, "服务器已不存在，请刷新")
 				return
 			}
+			changed()
 			send(w, true)
 			return
 		case "accounts":
@@ -350,7 +363,17 @@ func mutate(w W, r R, path string) {
 			return
 		}
 	}
+	for _, d := range b.Domains {
+		if err := saveDomain(tx, &d); err != nil {
+			fail(w, err.Error())
+			return
+		}
+	}
 	check(tx.Commit())
+	if len(b.Domains) > 0 {
+		wakeDNS()
+	}
+	changed()
 	send(w, true)
 }
 func seed() {
@@ -373,6 +396,8 @@ func seed() {
 	for i, v := range [][]string{{"gcp", "tokyo-edge-01", "东京", "2 vCPU · 4 GB", "生产,边缘"}, {"gcp", "sg-api-02", "新加坡", "4 vCPU · 8 GB", "生产,API"}, {"azure", "seoul-dev", "首尔", "2 vCPU · 4 GB", "开发"}, {"azure", "us-west-db", "加州", "4 vCPU · 16 GB", "数据库"}, {"aws", "frankfurt-web", "法兰克福", "2 vCPU · 2 GB", "Web"}, {"aws", "hk-backup", "香港", "1 vCPU · 1 GB", "备份"}} {
 		check(storeServer(tx, Server{ID: string(rune('1' + i)), Name: v[1], Account: v[0], Host: "203.0.113." + []string{"18", "42", "76", "85", "106", "128"}[i], Port: 22, User: "ubuntu", Auth: "key", Region: v[2], Spec: v[3], Tags: v[4], Notes: "演示实例 · 仅展示模拟监控数据"}))
 	}
+	amount := int64(1200)
+	check(saveDomain(tx, &Domain{Name: "example.com", Registrar: "示例注册商", Currency: "USD", Renewal: &amount, End: day(12), RenewURL: "https://example.com", Notes: "演示域名 · 解析记录为模拟数据"}))
 	_, e = tx.Exec("INSERT INTO scripts VALUES('sys',?)", encode(Script{"sys", "系统概况", "uptime && df -h"}))
 	check(e)
 	check(tx.Commit())

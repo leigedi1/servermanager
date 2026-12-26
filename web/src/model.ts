@@ -85,7 +85,46 @@ export type Config = {
   User: string;
   Password: string;
 };
+export type DNSRecord = {
+  Name: string;
+  Type: string;
+  Content: string;
+  TTL: number;
+  Priority?: number;
+  Proxied: boolean;
+};
+export type DNSInfo = {
+  Checked: number;
+  Synced: number;
+  Source: string;
+  Error: string;
+  Count: number;
+};
+export type Domain = {
+  ID: string;
+  Version: string;
+  Name: string;
+  Registrar: string;
+  End: string;
+  Currency: string;
+  RenewURL: string;
+  Renewal: number | null;
+  AutoRenew: boolean;
+  Notes: string;
+};
+export type Notice = {
+  ID: string;
+  Kind: "account" | "domain" | "server";
+  Target: string;
+  Condition: string;
+  State: "read" | "unread" | "cleared";
+};
 export type State = {
+  Domains: Domain[];
+  DNS: Record<string, DNSInfo>;
+  Cloudflare: boolean;
+  Notices: Notice[];
+  Revision: number;
   Name: string;
   OTP: boolean;
   Accounts: Account[];
@@ -130,7 +169,7 @@ export function date(offset = 0, start?: string) {
     String(d.getDate()).padStart(2, "0"),
   ].join("-");
 }
-export const days = (a: Account) =>
+export const days = (a: { End: string }) =>
   (Date.parse(a.End) - Date.parse(date())) / 86400000;
 const currencyFormats = new Map<string, Intl.NumberFormat>();
 export function money(n: number, c = "USD") {
@@ -185,7 +224,7 @@ export const level = (a: Account) =>
     : days(a) < 30 || (a.Total > 0 && balance(a) / a.Total < 0.2)
       ? "orange"
       : "";
-export const left = (a: Account) =>
+export const left = (a: { End: string }) =>
   days(a) < 0
     ? "已过期"
     : days(a) === 0

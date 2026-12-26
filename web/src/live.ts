@@ -28,6 +28,7 @@ function merge(prev: Metrics, delta: Delta, stamp: number): Metrics {
 }
 
 export function useLive(enabled: boolean) {
+  const [revision, setRevision] = useState(0);
   const [state, set] = useState({
     connected: false,
     stamp: 0,
@@ -56,6 +57,9 @@ export function useLive(enabled: boolean) {
       es?.close();
       const stream = new EventSource("/api/events");
       es = stream;
+      stream.addEventListener("revision", (event) => {
+        if (!stopped && stream === es) setRevision(Number(event.data));
+      });
       let first = true;
       timer = window.setTimeout(schedule, 16000);
       stream.onmessage = (e) => {
@@ -105,5 +109,5 @@ export function useLive(enabled: boolean) {
       window.removeEventListener("offline", offline);
     };
   }, [enabled]);
-  return state;
+  return { ...state, revision };
 }

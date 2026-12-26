@@ -23,9 +23,16 @@ Vite 完成动态导入和资源路径解析后，web/compress.mjs 为 JS 和 CS
 |ledger|account 外键级联删除，ts，balance|
 |servers|id 主键，account 可空外键，body（连接信息、规格、标签、指纹、基本资费），secret 加密凭据|
 |scripts|id 主键，body（名称、命令）|
+|domains|id 主键，规范化域名唯一，body 含资料和并发编辑版本号|
+|dns_cache|domain 外键级联删除，来源、时间、数量、错误摘要和加密的解析记录|
+|cf_config|id=1，secret 加密只读令牌|
+|notices|id 为当前事件的 UUID，body 含资源、触发条件和已读或清除状态|
 |settings|id=1，body（加密通知配置、汇率）|
 
 ## 通信与信任边界
+
+域名和通知沿用登录、同源和会话校验。POST /api/domain 保存或删除本地资料，POST /api/cloudflare 连接或断开只读令牌。GET /api/dns?id=… 读取缓存，POST 到同一路径触发异步更新。Cloudflare 请求仅使用 GET，只允许固定的官方接口且不跟随重定向。POST /api/notices 按事件 ID 批量设置状态。已有 SSE 流通过 revision 事件告知其他设备刷新快照，指标仍按原有协议发送。
+
 1. 只监听回环地址。GET /api/login 返回初始化、演示和登录状态，POST 首次建立管理员或验证 bcrypt 密码与 TOTP。每 IP 15 分钟内失败五次锁定。Cookie 为 AES-GCM 密封的不透明令牌，普通会话 12 小时，记住登录 30 天。写入要求同源及自定义请求头。
 2. 其余 /api/ 路径统一校验会话。GET /api/state 提供配置快照，POST /api/save、/api/delete 编辑资源，空凭据沿用旧值。POST /api/export、/api/import 用独立口令加密备份，按 ID 合并。POST /api/security 管理安全设置。
 3. GET /api/events 使用 text/event-stream，首帧为完整指标，后续每 4 秒发送变化的 ID 到指标映射。事件 id 为服务端推送时刻（Unix 毫秒）。每台主机的 At 为采样时刻，Samples 是新增的 [Unix 毫秒, CPU %, 内存 %, 延迟 ms, 上行 KiB/s, 下行 KiB/s] 数组，删除的主机发送 null。监控并发上限为 4，按主机复用 SSH 连接并独立发布。IPv4 延迟优先使用 ICMP Ping，受限时显示 TCP 握手耗时，Linux 负载取自 /proc 和 df。模拟数据仅在 demo 模式生成。

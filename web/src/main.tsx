@@ -9,6 +9,7 @@ import { createRoot } from "react-dom/client";
 import { AnimatePresence, motion, MotionConfig } from "motion/react";
 import {
   LayoutDashboard,
+  Globe2,
   Cloud,
   SquareTerminal,
   Settings as Gear,
@@ -33,7 +34,8 @@ import {
   type Panel,
   type Props,
 } from "./model";
-import { Dashboard, Accounts, Brand, alertList, transition } from "./ui";
+import { Dashboard, Accounts, Brand, transition } from "./ui";
+import { Domains } from "./domains";
 import { Scripts, Drawer } from "./forms";
 import Settings from "./settings";
 import { LoginSky } from "./art";
@@ -163,7 +165,7 @@ function LoginPage({ info, done }: { info: Login; done: () => Promise<void> }) {
     </div>
   );
 }
-const tabs = ["资源概览", "云账户", "脚本库", "系统设置"];
+const tabs = ["资源概览", "云账户", "域名管理", "脚本库", "系统设置"];
 function App() {
   const [info, init] = useState<Login>(),
     [data, set] = useState<State>(),
@@ -175,7 +177,7 @@ function App() {
     [dark, theme] = useState(localStorage.theme === "dark"),
     [menu, drop] = useState(false);
   const timeout = useRef(0);
-  const { connected, stamp, metrics } = useLive(!!data);
+  const { connected, stamp, metrics, revision } = useLive(!!data);
   const toast = useCallback((s: string) => {
     tell(s);
     clearTimeout(timeout.current);
@@ -191,7 +193,24 @@ function App() {
       opener.current = document.activeElement as HTMLElement | null;
     display({ type, id });
   }, []);
-  const refresh = useCallback(async () => set(await api("state")), []);
+  const refresh = useCallback(async () => {
+    const next: State = await api("state");
+    set((old) => (old && old.Revision > next.Revision ? old : next));
+  }, []);
+  useEffect(() => {
+    if (!data || revision <= data.Revision || !connected) return;
+    let stopped = false,
+      timer = 0;
+    const update = () =>
+      refresh().catch(() => {
+        if (!stopped) timer = window.setTimeout(update, 8000);
+      });
+    update();
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+    };
+  }, [data, revision, refresh, connected]);
   useLayoutEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
     localStorage.theme = dark ? "dark" : "light";
@@ -224,7 +243,7 @@ function App() {
     open,
     toast,
   };
-  const count = data ? alertList(p).length : 0;
+  const count = data?.Notices.filter((n) => n.State === "unread").length ?? 0;
   const mode = (
     <button
       className="icon"
@@ -250,7 +269,13 @@ function App() {
                 <Brand />
                 <nav aria-label="主导航">
                   {tabs.map((t, i) => {
-                    const I = [LayoutDashboard, Cloud, SquareTerminal, Gear][i];
+                    const I = [
+                      LayoutDashboard,
+                      Cloud,
+                      Globe2,
+                      SquareTerminal,
+                      Gear,
+                    ][i];
                     return (
                       <button
                         aria-current={tab === i ? "page" : undefined}
@@ -285,6 +310,9 @@ function App() {
                     className="icon bell"
                     onClick={() => open("提醒")}
                     title="告警中心"
+                    aria-label={
+                      count ? "告警中心，" + count + " 条未读" : "告警中心"
+                    }
                   >
                     <Bell />
                     {count > 0 && <sup>{count}</sup>}
@@ -303,7 +331,7 @@ function App() {
                   </button>
                   {menu && (
                     <div className="surface menu">
-                      <button onClick={() => go(3)}>
+                      <button onClick={() => go(4)}>
                         <Gear size={16} />
                         系统设置
                       </button>
@@ -346,13 +374,15 @@ function App() {
                       添加账户
                     </button>
                   )}
-                  {tab < 3 && (
+                  {tab < 4 && (
                     <button
                       className="btn primary"
-                      onClick={() => open(["服务器", "账户", "脚本"][tab])}
+                      onClick={() =>
+                        open(["服务器", "账户", "域名", "脚本"][tab])
+                      }
                     >
                       <Plus />
-                      添加{["服务器", "云账户", "脚本"][tab]}
+                      添加{["服务器", "云账户", "域名", "脚本"][tab]}
                     </button>
                   )}
                 </div>
@@ -375,6 +405,8 @@ function App() {
                 ) : tab === 1 ? (
                   <Accounts {...p} />
                 ) : tab === 2 ? (
+                  <Domains {...p} />
+                ) : tab === 3 ? (
                   <Scripts {...p} />
                 ) : (
                   <Settings {...p} />

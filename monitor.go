@@ -264,6 +264,7 @@ func monitor() {
 		} else {
 			notifications.alerts(current)
 		}
+		syncNotices()
 	}
 	poll()
 	active := 0
@@ -316,10 +317,17 @@ func events(w W, r R) {
 	tick := time.NewTicker(interval)
 	defer tick.Stop()
 	last := map[string]int64{}
+	var sent int64
 	ctrl := http.NewResponseController(w)
 	for valid(r.Context(), t) {
 		delta := live.changes(last)
 		ctrl.SetWriteDeadline(time.Now().Add(10 * time.Second))
+		if v := revision.Load(); v != sent {
+			if _, err := fmt.Fprintf(w, "event: revision\ndata: %d\n\n", v); err != nil {
+				return
+			}
+			sent = v
+		}
 		if _, e := fmt.Fprintf(w, "id: %d\ndata: %s\n\n", time.Now().UnixMilli(), encode(delta)); e != nil {
 			return
 		}

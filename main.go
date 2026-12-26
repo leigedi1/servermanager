@@ -61,6 +61,14 @@ func api(w W, r R) {
 	switch r.Method + " " + path {
 	case "GET state":
 		state(w)
+	case "POST notices":
+		markNotices(w, r)
+	case "POST domain":
+		editDomain(w, r)
+	case "POST cloudflare":
+		configureCF(w, r)
+	case "GET dns", "POST dns":
+		dnsAPI(w, r)
 	case "GET events":
 		events(w, r)
 	case "GET terminal":
@@ -134,6 +142,7 @@ func main() {
 		seed()
 	}
 	go monitor()
+	go dnsWorker()
 	static, _ := fs.Sub(assets, "web/dist")
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/", api)

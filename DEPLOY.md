@@ -148,7 +148,7 @@ sudo journalctl -u clouddeck -f
 | `/var/lib/clouddeck/data/personal/deck.db` | SQLite 数据库，含管理员、会话、资产和通知配置 |
 | `/var/lib/clouddeck/data/personal/master.key` | 默认自动生成的主密钥，丢失后无法解密原凭据 |
 
-普通迁移可使用系统设置中的加密 JSON 导入导出。仅包含云账户、服务器及 SSH 凭据，不含管理员、TOTP、脚本、日志、通知配置或完整记账历史。请单独保管导出密码。
+普通迁移可使用系统设置中的加密 JSON 导入导出。包含云账户、服务器、SSH 凭据及域名资料，不含管理员、TOTP、脚本、日志、通知配置、已读状态、Cloudflare 令牌、解析缓存或完整记账历史。请单独保管导出密码。新实例可在“域名管理”重新连接 Cloudflare，需要能访问 api.cloudflare.com 的 HTTPS 接口。
 
 **完整备份**会短暂停机并断开网页终端，请在没有执行任务或传输文件时进行。在服务器的 SSH 会话里执行以下命令，不要在 CloudDeck 自己的网页终端里停止它。
 

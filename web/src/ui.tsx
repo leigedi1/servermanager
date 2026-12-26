@@ -32,7 +32,6 @@ import {
   days,
   estimate,
   left,
-  level,
   money,
   rate,
   copySSH,
@@ -159,37 +158,6 @@ export function Credit({ a, edit }: { a: Account; edit?: () => void }) {
     </>
   );
 }
-export function alertList({ data, metrics }: Props) {
-  return [
-    ...data.Accounts.filter(level).map((a) => ({
-      text: a.Name,
-      detail:
-        left(a) +
-        " · " +
-        (a.Pricing ? "估算余额 " : "余额 ") +
-        money(balance(a), a.Currency),
-      due: days(a) >= 0 && days(a) <= 15,
-      type: "账户",
-      id: a.ID,
-      color: level(a),
-    })),
-    ...data.Servers.filter(
-      (s) =>
-        metrics[s.ID] &&
-        (metrics[s.ID].Status !== "在线" || metrics[s.ID].Stale),
-    ).map((s) => ({
-      text: s.Name,
-      detail:
-        (metrics[s.ID].Stale ? "采样延迟" : metrics[s.ID].Status) +
-        " · " +
-        s.Host,
-      due: false,
-      type: "详情",
-      id: s.ID,
-      color: "red",
-    })),
-  ];
-}
 function Overview({
   p,
   showErrors,
@@ -203,7 +171,9 @@ function Overview({
   const on = d.Servers.filter(
       (s) => m[s.ID]?.Status === "在线" && !m[s.ID]?.Stale,
     ).length,
-    alerts = alertList(p);
+    due = [...d.Accounts, ...d.Domains].filter(
+      (x) => days(x) >= 0 && days(x) <= 15,
+    );
   const { usd: sum, yen } = creditTotals(d.Accounts, d.Settings);
   return (
     <div className="kpis">
@@ -226,14 +196,16 @@ function Overview({
         },
         {
           label: "即将到期",
-          value: d.Accounts.filter((a) => days(a) <= 15 && days(a) >= 0).length,
-          suffix: "个账户",
+          value: due.length,
+          suffix: "项",
           color: "orange",
           action: "到期",
         },
         {
           label: "异常告警",
-          value: alerts.filter((x) => x.type === "详情").length,
+          value: d.Servers.filter(
+            (s) => m[s.ID] && (m[s.ID].Status !== "在线" || m[s.ID].Stale),
+          ).length,
           suffix: "台服务器",
           color: "red",
           action: "提醒",
@@ -251,7 +223,7 @@ function Overview({
               yen
                 ? "日元单列，可在系统设置中填写汇率"
                 : "按设置中的汇率折算，排除已过期账户",
-              "未来 15 天内到期",
+              "未来 15 天内到期的账户和域名",
               "离线或采集异常",
             ][i]
           }

@@ -20,10 +20,6 @@ import {
   Pencil,
   Plus,
   Save,
-  Bell,
-  ChevronRight,
-  MonitorCheck,
-  CircleAlert,
 } from "lucide-react";
 import { motion, useIsPresent } from "motion/react";
 import { Trend } from "./trend";
@@ -45,7 +41,9 @@ import {
   type Script,
   type Panel,
 } from "./model";
-import { alertList, Credit, Status, Usage } from "./ui";
+import { DomainDrawer, CloudflareForm } from "./domains";
+import { NoticeCenter } from "./notices";
+import { Credit, Status, Usage } from "./ui";
 const Console = lazy(() => import("./terminal"));
 export function Field({
   label,
@@ -727,12 +725,6 @@ export function Drawer({ p, panel: { type, id } }: { p: Props; panel: Panel }) {
     document.addEventListener("keydown", key);
     return () => document.removeEventListener("keydown", key);
   }, [type, present]);
-  const alerts =
-    type === "提醒" || type === "到期"
-      ? alertList(p)
-          .filter((v) => type !== "到期" || v.due)
-          .sort((a, b) => Number(b.color === "red") - Number(a.color === "red"))
-      : [];
   const s = p.data.Servers.find((s) => s.ID === id);
   return (
     <motion.div
@@ -777,18 +769,26 @@ export function Drawer({ p, panel: { type, id } }: { p: Props; panel: Panel }) {
               : type === "执行"
                 ? "执行命令"
                 : type === "到期"
-                  ? "15 天内到期的账户"
-                  : type === "提醒"
-                    ? "告警中心"
-                    : type === "详情"
-                      ? "服务器详情"
-                      : type}
+                  ? "15 天内到期的账户与域名"
+                  : type === "域名"
+                    ? id
+                      ? "域名详情"
+                      : "添加域名"
+                    : type === "提醒"
+                      ? "告警中心"
+                      : type === "详情"
+                        ? "服务器详情"
+                        : type}
           </h2>
           <button title="关闭" className="icon ml-auto" onClick={close}>
             <X />
           </button>
         </div>
-        {type === "账户" ? (
+        {type === "Cloudflare" ? (
+          <CloudflareForm p={p} />
+        ) : type === "域名" ? (
+          <DomainDrawer p={p} id={id} />
+        ) : type === "账户" ? (
           <AccountForm p={p} id={id} />
         ) : type === "服务器" ? (
           <ServerForm p={p} id={id} />
@@ -807,28 +807,7 @@ export function Drawer({ p, panel: { type, id } }: { p: Props; panel: Panel }) {
             <Console s={s} demo={p.demo} />
           </Suspense>
         ) : (
-          <div className="stack">
-            {alerts.map((a) => (
-              <button
-                key={a.type + a.id}
-                className={"alertItem " + a.color}
-                onClick={() => p.open(a.type, a.id)}
-              >
-                {a.type === "详情" ? <CircleAlert /> : <Bell />}
-                <span>
-                  <b>{a.text}</b>
-                  <small>{a.detail}</small>
-                </span>
-                <ChevronRight size={16} />
-              </button>
-            ))}
-            {!alerts.length && (
-              <div className="blank empty">
-                <MonitorCheck />
-                {type === "到期" ? "近期没有到期账户" : "暂无告警"}
-              </div>
-            )}
-          </div>
+          <NoticeCenter p={p} dueOnly={type === "到期"} />
         )}
       </motion.aside>
     </motion.div>

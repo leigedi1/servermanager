@@ -153,6 +153,18 @@ func (h *alertHistory) pending(v Settings, ms map[string]Metric, now time.Time) 
 			add(key, fmt.Sprintf("【%s】%s · %s 到期 · %s %.2f %s", level, a.Name, a.End, label, float64(a.Balance)/100, a.Currency))
 		}
 	}
+	for _, d := range list[Domain]("domains") {
+		days := untilDate(d.End, now)
+		if band := expiryBand(days); band > 0 {
+			label := fmt.Sprintf("剩余 %d 天", days)
+			if days == 0 {
+				label = "今天到期"
+			} else if days < 0 {
+				label = "已过期"
+			}
+			add(fmt.Sprintf("domain:%s:%s:%d", d.ID, d.End, band), fmt.Sprintf("【域名续费】%s · %s · %s 到期", d.Name, label, d.End))
+		}
+	}
 	for _, s := range list[Server]("servers") {
 		if m, ok := ms[s.ID]; ok && m.Status != "在线" {
 			add("server:"+s.ID+":"+m.Status, "【主机异常】"+s.Name+" · "+m.Status)

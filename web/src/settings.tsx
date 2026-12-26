@@ -297,7 +297,10 @@ export default function Settings(p: Props) {
           退出其他设备
         </button>
         <h2>加密备份</h2>
-        <small>包含账户、服务器及 SSH 凭据。请妥善保管独立备份密码。</small>
+        <small>
+          包含账户、服务器、SSH 凭据和域名资料。Cloudflare
+          令牌和解析缓存不随备份导出。
+        </small>
         <input
           type="password"
           placeholder="备份密码（至少 10 字节）"
@@ -332,7 +335,7 @@ export default function Settings(p: Props) {
         </div>
         {field("JPY", "日元 JPY（填 0 则单独显示）", "number")}
         <Select
-          label="到期、余额不足及离线通知"
+          label="账户与域名到期、余额不足及离线通知"
           value={config.Channel}
           options={[
             ["", "关闭"],

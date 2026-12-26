@@ -1,0 +1,218 @@
+.cf-strip,
+.domain-toolbar,
+.domain-filters,
+.domain-icon,
+.notice-action {
+  display: flex;
+  align-items: center;
+}
+.cf-strip {
+  padding: 18px 22px;
+  gap: 14px;
+}
+.cf-strip .pill {
+  margin-left: 6px;
+}
+.domain-icon {
+  width: 37px;
+  height: 37px;
+  border-radius: 11px;
+  justify-content: center;
+  background: var(--lav);
+  color: var(--accent);
+  flex-shrink: 0;
+}
+.cf-icon {
+  background: color-mix(in srgb, var(--warm) 10%, var(--paper));
+  color: var(--warm);
+}
+.domain-toolbar {
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 6px 0 0;
+}
+.domain-filters {
+  gap: 4px;
+}
+.domain-filters button {
+  color: var(--dim);
+  border-radius: 9px;
+  font-weight: 550;
+  padding: 9px 12px;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.domain-filters button[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--lav);
+}
+.domain-filters button span {
+  font-size: 12px;
+  margin-left: 4px;
+}
+.domain-table {
+  overflow: hidden;
+}
+.domain-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(
+      0,
+      1.1fr
+    ) 18px;
+  align-items: center;
+  text-align: left;
+  width: 100%;
+  gap: 18px;
+  padding: 18px 24px;
+  border-bottom: 1px solid var(--line);
+}
+.domain-head {
+  color: var(--dim);
+  font-size: 12px;
+  background: var(--soft);
+  padding-block: 12px;
+}
+.domain-row:last-child {
+  border-bottom: none;
+}
+button.domain-row:hover {
+  background: var(--soft);
+}
+.domain-row small {
+  margin-top: 4px;
+}
+.domain-row > svg {
+  color: var(--sub);
+}
+.domain-sync,
+.domain-fee {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.dns-type {
+  max-width: 120px;
+}
+.dns-list {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.dns-row {
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  min-width: 0;
+  font-size: 13px;
+}
+.dns-row .pill {
+  color: var(--accent);
+}
+.dns-row code {
+  display: block;
+  margin: 6px 0 9px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.dns-row .icon {
+  flex-shrink: 0;
+}
+.notice-box {
+  display: grid;
+  gap: 6px;
+}
+.notice-action {
+  font-size: 13px;
+  color: var(--dim);
+  gap: 4px;
+  min-height: 30px;
+}
+.notice-action:hover:not(:disabled) {
+  color: var(--accent);
+}
+.notice-dot {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  background: var(--bad);
+  border-radius: 50%;
+}
+.notice-box .alertItem {
+  color: inherit;
+  min-width: 0;
+  width: 100%;
+}
+.notice-box .alertItem > span {
+  min-width: 0;
+}
+@media (max-width: 1080px) {
+  .head nav {
+    gap: 16px;
+  }
+}
+@media (max-width: 800px) {
+  .domain-row {
+    gap: 12px;
+    padding: 16px;
+    grid-template-columns: minmax(0, 1.55fr) 86px minmax(0, 1fr) 104px 15px;
+  }
+  .domain-toolbar .search {
+    width: 100%;
+  }
+}
+@media (max-width: 650px) {
+  .domain-head,
+  .domain-row > svg,
+  .domain-row .domain-icon,
+  .cf-strip .domain-icon {
+    display: none;
+  }
+  .domain-row:not(.domain-head) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 12px;
+  }
+  .domain-expiry {
+    grid-area: 1/2;
+    text-align: right;
+  }
+  .domain-fee {
+    text-align: right;
+  }
+  .domain-sync small,
+  .domain-fee small {
+    display: inline;
+    margin-left: 6px;
+  }
+  .cf-strip {
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 16px;
+  }
+  .cf-strip > div {
+    flex-basis: 100%;
+  }
+  .cf-strip > .btn {
+    width: 100%;
+  }
+  .domain-filters {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .domain-filters button {
+    padding: 8px 6px;
+  }
+  .head nav {
+    gap: 4px;
+  }
+}
+@media (max-width: 470px) {
+  .head nav button svg {
+    display: none;
+  }
+  .domain-fee small,
+  .domain-sync small {
+    display: block;
+    margin-left: 0;
+  }
+}
