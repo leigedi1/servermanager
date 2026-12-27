@@ -14,6 +14,7 @@ import (
 )
 
 type Domain struct {
+	DNSMode, Detected, EndSource                                 string
 	DNSProvider                                                  string
 	ID, Version, Name, Registrar, End, Currency, RenewURL, Notes string
 	Renewal                                                      *int64 // Hundredths of the selected currency. nil means unknown.
@@ -123,5 +124,8 @@ func editDomain(w W, r R) {
 	check(tx.Commit())
 	changed()
 	wakeDNS()
+	if req.Action == "save" && d.DNSMode == "auto" {
+		wakeInventory()
+	}
 	send(w, d)
 }

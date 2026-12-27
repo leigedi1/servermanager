@@ -63,6 +63,13 @@ func api(w W, r R) {
 		state(w)
 	case "POST notices":
 		markNotices(w, r)
+	case "POST inventory":
+		if demo {
+			fail(w, "演示模式不连接真实账户")
+			return
+		}
+		wakeInventory()
+		send(w, true)
 	case "POST domain":
 		editDomain(w, r)
 	case "POST cloudflare":
@@ -147,6 +154,9 @@ func main() {
 	}
 	go monitor()
 	go dnsWorker()
+	if !demo {
+		go inventoryWorker()
+	}
 	static, _ := fs.Sub(assets, "web/dist")
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/", api)

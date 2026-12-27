@@ -27,6 +27,12 @@
 
 ### 域名管理与 Cloudflare
 
+个人模式启动、更新连接和每 6 小时自动同步，也可在域名管理点击「立即同步」。同步只读，按标准化域名合并，保留原 ID、费用、续费链接与备注。云端缺失或请求失败时不删除本地资料。仍在授权范围内的域名若在本地删除，下次会重新导入。
+
+- 阿里云分别读取云解析列表与 [QueryDomainList](https://help.aliyun.com/zh/dws/developer-reference/api-domain-2018-01-29-querydomainlist) 注册到期日（北京时间），需 alidns:DescribeDomains 和 domain:QueryCommonInfo。
+- Cloudflare 从授权区域获取账户，逐个读取 [Registrar 注册列表](https://developers.cloudflare.com/api/registrar/registrations/methods/list/)（账户权限 Registrar Domains Read，到期日使用 UTC）。只托管 DNS 的域名需要连接实际注册商或手填日期。
+- 自动模式按公开 NS 判断解析服务商，其他服务商仅查公开记录。可在编辑页固定服务商。同步不会更改实际 NS 或云端记录。
+
 1. 在“域名管理”添加已购买的域名。可记录注册商、到期日、续费金额和币种、续费网址、自动续费状态及备注。填写到期日后，剩余不足 30 天会提醒，不足 7 天升级为紧急提醒。续费状态仅作记录。
 2. 未连接 Cloudflare 时，个人模式通过系统解析器查询根域名的公开 A、AAAA、NS、MX 和 TXT 记录。需要完整的子域名列表时，在 [Cloudflare 创建 API 令牌](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/)，仅为需要管理的区域授予 [Zone Read 和 DNS Read](https://developers.cloudflare.com/fundamentals/api/reference/permissions/)。
 3. 在“域名管理 → 连接 Cloudflare”中验证令牌。使用与 Cloudflare 区域相同的域名，程序会自动获取该区域的解析记录。每 6 小时刷新，可手动刷新。同步失败保留上次结果，约 15 分钟后重试。每个区域支持最多 5000 条、合计 4 MiB 的解析数据。

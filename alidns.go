@@ -37,6 +37,7 @@ func (k aliKeys) dns(ctx context.Context, action string, p url.Values, out any) 
 }
 
 type aliZone struct {
+	DnsServers  struct{ DnsServer []string }
 	DomainName  string
 	AliDomain   bool
 	RecordCount int
@@ -252,7 +253,11 @@ func configureAli(ctx context.Context, r R) error {
 			p := url.Values{"PageSize": {"1"}, "PageNumber": {"1"}}
 			if err := k.dns(ctx, "DescribeDomains", p, &checkResult); err != nil {
 				if err2 := k.esa(ctx, "ListUserRoutines", p, &checkResult); err2 != nil {
-					return fmt.Errorf("验证未通过。%v；%v", err, err2)
+					page, err3 := k.registrations(ctx, 1)
+					if err3 != nil || page.TotalItemNum == nil {
+						return fmt.Errorf("验证未通过。%v；%v；请核对 domain:QueryCommonInfo", err, err2)
+					}
+					checkResult.TotalCount = page.TotalItemNum
 				}
 			}
 			if checkResult.TotalCount == nil {
@@ -282,6 +287,7 @@ func configureAli(ctx context.Context, r R) error {
 	check(tx.Commit())
 	changed()
 	wakeDNS()
+	wakeInventory()
 	return nil
 }
 

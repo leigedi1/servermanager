@@ -50,8 +50,9 @@ type cfResult[T any] struct {
 	Result  T
 	Errors  []struct{ Code int }
 	Info    struct {
-		Pages int `json:"total_pages"`
-		Total int `json:"total_count"`
+		Cursor string `json:"cursor"`
+		Pages  int    `json:"total_pages"`
+		Total  int    `json:"total_count"`
 	} `json:"result_info"`
 }
 

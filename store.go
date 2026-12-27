@@ -146,7 +146,7 @@ func state(w W) {
 	accounts, servers, domains := list[Account]("accounts"), list[Server]("servers"), list[Domain]("domains")
 	notices := reconcile(accounts, domains, servers)
 	ali := aliConfig()
-	send(w, map[string]any{"Name": name, "OTP": otp != "", "Settings": v, "Logs": logs, "Accounts": accounts, "Servers": servers, "Domains": domains, "DNS": dnsSummary(), "Cloudflare": cfSecret() != "", "CFWrite": cfRevision(), "Aliyun": ali.Secret != "", "AliWrite": ali.Revision, "Notices": notices, "Revision": revision.Load(), "Scripts": list[Script]("scripts")})
+	send(w, map[string]any{"Name": name, "OTP": otp != "", "Settings": v, "Logs": logs, "Accounts": accounts, "Servers": servers, "Domains": domains, "Inventory": inventoryStatus.Load(), "DNS": dnsSummary(), "Cloudflare": cfSecret() != "", "CFWrite": cfRevision(), "Aliyun": ali.Secret != "", "AliWrite": ali.Revision, "Notices": notices, "Revision": revision.Load(), "Scripts": list[Script]("scripts")})
 }
 func id(s string) string {
 	if s == "" {

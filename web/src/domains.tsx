@@ -34,6 +34,7 @@ import { request } from "./cloud-api";
 import { DNSForm, CloudTools, recordTypes, type ToolPage } from "./cloudflare";
 
 const blank: Domain = {
+  DNSMode: "auto",
   ID: "",
   Version: "",
   Name: "",
@@ -75,7 +76,20 @@ function RenewalLink({ d }: { d: Domain }) {
 export function Domains(p: Props) {
   const [query, search] = useState(""),
     [filter, choose] = useState(0);
-  const { Domains: domains, DNS, Cloudflare } = p.data;
+  const { Domains: domains, DNS, Cloudflare, Inventory: sync } = p.data;
+  const [queueing, setQueueing] = useState(false);
+  async function refreshInventory() {
+    setQueueing(true);
+    try {
+      await api("inventory", {});
+      p.toast("已请求同步域名和到期日");
+      await p.refresh();
+    } catch (e) {
+      p.toast(String(e));
+    } finally {
+      setQueueing(false);
+    }
+  }
   const cfDomain = domains.find((d) => !d.DNSProvider);
   const groups = [
     domains,
@@ -132,6 +146,49 @@ export function Domains(p: Props) {
         </button>
       </div>
       <AliCard p={p} />
+      {!p.demo && (Cloudflare || p.data.Aliyun) && (
+        <section className="surface cf-strip" aria-live="polite">
+          <span className="domain-icon">
+            <CalendarClock size={21} />
+          </span>
+          <div className="flex-1 min-w-0">
+            <b>域名与到期日</b>{" "}
+            <span className="pill mint">每 6 小时自动同步</span>
+            <small className="block mt-1">
+              {sync?.Running
+                ? "正在获取注册信息并识别 DNS 服务商…"
+                : sync?.Checked
+                  ? new Date(sync.Checked).toLocaleString() +
+                    " · 发现 " +
+                    sync.Found +
+                    " 个域名 · 读取 " +
+                    sync.Dated +
+                    " 个到期日 · 更新 " +
+                    sync.Updated +
+                    " 项"
+                  : "连接后自动合并同名域名，保留续费资料。"}
+            </small>
+            {!!sync?.UnknownNS && (
+              <small className="block mt-1 orange">
+                {sync.UnknownNS} 个域名暂时无法核实 NS，已有 DNS 选择保持不变。
+              </small>
+            )}
+            {sync?.Warnings?.map((s) => (
+              <small key={s} className="block mt-1 orange">
+                {s}
+              </small>
+            ))}
+          </div>
+          <button
+            className="btn"
+            disabled={queueing || sync?.Running}
+            onClick={refreshInventory}
+          >
+            <RefreshCw />
+            {sync?.Running ? "同步中" : "立即同步"}
+          </button>
+        </section>
+      )}
       <div className="domain-toolbar">
         <div className="domain-filters">
           {["全部域名", "30 天内", "已过期"].map((text, i) => (
@@ -247,7 +304,7 @@ function DomainForm({
       !confirm(
         "从 CloudDeck 删除 " +
           initial.Name +
-          " 和本地解析缓存？云端记录不会改变。",
+          " 和本地解析缓存？云端记录不会改变。已连接账户中的域名会在下次同步时重新导入。",
       )
     )
       return;
@@ -308,7 +365,7 @@ function DomainForm({
           <input
             type="date"
             value={d.End}
-            onChange={(e) => patch({ End: e.target.value })}
+            onChange={(e) => patch({ End: e.target.value, EndSource: "" })}
           />
         </label>
       </div>
@@ -773,6 +830,16 @@ function DomainTools({
             <div>
               <small className="block">到期日期</small>
               <b>{d.End || "未填写"}</b>
+              {d.EndSource && (
+                <small className="block">{d.EndSource} · 注册到期日</small>
+              )}
+            </div>
+            <div>
+              <small className="block">NS 识别结果</small>
+              <b>{d.Detected || "待核实"}</b>
+              {d.DNSMode === "manual" && (
+                <small className="block">使用手动选择</small>
+              )}
             </div>
             <div>
               <small className="block">
@@ -878,7 +945,9 @@ export function CloudflareForm({ p }: { p: Props }) {
         </b>
         <p>
           在 Cloudflare 创建自定义 API
-          令牌，将范围限定在需要管理的账户和区域。只查看 DNS 时仅需前两项。
+          令牌，将范围限定在需要管理的账户和区域。只查看 DNS
+          时仅需前两项。同步在 Cloudflare 注册的域名到期日，还需账户级 Registrar
+          Domains Read。
         </p>
         <code>
           Zone · Zone · Read

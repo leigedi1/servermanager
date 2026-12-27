@@ -33,6 +33,8 @@ type DNSInfo struct {
 	Count           int
 }
 type cfZone struct {
+	Status   string
+	NS       []string `json:"name_servers"`
 	ID, Name string
 	Account  struct{ ID string }
 }
@@ -232,6 +234,7 @@ func configureCF(w W, r R) {
 	check(tx.Commit())
 	changed()
 	wakeDNS()
+	wakeInventory()
 	send(w, true)
 }
 

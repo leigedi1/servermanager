@@ -313,14 +313,23 @@ export function AliDomainFields({
       <label className="field">
         DNS 服务商
         <select
-          value={d.DNSProvider || ""}
-          onChange={(e) => patch({ DNSProvider: e.target.value })}
+          value={
+            d.DNSMode === "auto" || (!d.DNSMode && !d.DNSProvider)
+              ? "auto"
+              : d.DNSProvider || ""
+          }
+          onChange={(e) =>
+            patch(
+              e.target.value === "auto"
+                ? { DNSMode: "auto" }
+                : { DNSMode: "manual", DNSProvider: e.target.value },
+            )
+          }
         >
-          <option value="">
-            {p.data.Cloudflare
-              ? "Cloudflare"
-              : "自动 · 连接 Cloudflare 前使用公开 DNS"}
+          <option value="auto">
+            自动识别{d.Detected ? " · " + d.Detected : " · 根据 NS 判断"}
           </option>
+          <option value="">Cloudflare</option>
           <option
             value="aliyun"
             disabled={!p.data.Aliyun && d.DNSProvider !== "aliyun"}
@@ -367,6 +376,7 @@ export function AliDomainFields({
                     patch({
                       Name: z.DomainName,
                       DNSProvider: "aliyun",
+                      DNSMode: "auto",
                       Registrar: z.AliDomain ? "阿里云" : "",
                       End: "",
                     });

@@ -107,6 +107,9 @@ export type DNSInfo = {
 };
 export type Domain = {
   DNSProvider?: string;
+  DNSMode?: string;
+  Detected?: string;
+  EndSource?: string;
   ID: string;
   Version: string;
   Name: string;
@@ -127,6 +130,15 @@ export type Notice = {
 };
 export type State = {
   Domains: Domain[];
+  Inventory?: {
+    Running: boolean;
+    Checked: number;
+    Found: number;
+    Dated: number;
+    Updated: number;
+    UnknownNS: number;
+    Warnings: string[] | null;
+  } | null;
   DNS: Record<string, DNSInfo>;
   Cloudflare: boolean;
   CFWrite: string;
