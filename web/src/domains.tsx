@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import {
   ArrowUpRight,
+  ArrowLeft,
+  Code2,
+  Route,
   CalendarClock,
   ChevronRight,
   Cloud,
@@ -26,6 +29,7 @@ import {
   type Props,
 } from "./model";
 import "./domains.css";
+import { DNSForm, CloudTools, recordTypes, type ToolPage } from "./cloudflare";
 
 const blank: Domain = {
   ID: "",
@@ -92,16 +96,22 @@ export function Domains(p: Props) {
           <Cloud size={22} />
         </span>
         <div className="flex-1">
-          <b>Cloudflare DNS</b>{" "}
+          <b>Cloudflare · DNS 与 Workers</b>{" "}
           <span className={"pill " + (Cloudflare ? "mint" : "muted")}>
-            {p.demo ? "演示" : Cloudflare ? "已连接 · 只读" : "未连接"}
+            {p.demo
+              ? "演示"
+              : Cloudflare
+                ? p.data.CFWrite
+                  ? "已启用编辑"
+                  : "已连接 · 只读"
+                : "未连接"}
           </span>
           <small className="block mt-1">
             {p.demo
               ? "演示模式仅展示模拟记录，不连接真实账户。"
               : Cloudflare
-                ? "添加域名后自动获取解析，每 6 小时更新。"
-                : "目前只查询根域名的公开记录。连接后可自动获取子域名、记录值和代理状态。"}
+                ? "打开域名即可管理解析、配置路由或替换 Worker 脚本。"
+                : "连接后自动同步子域名，还可管理路由和发布 Worker 脚本。"}
           </small>
         </div>
         <button className="btn" onClick={() => p.open("Cloudflare")}>
@@ -269,7 +279,7 @@ function DomainForm({
         {p.demo
           ? "演示模式将生成模拟记录。"
           : p.data.Cloudflare
-            ? "请填写 Cloudflare 中的区域名称。保存后自动同步只读记录。"
+            ? "请填写 Cloudflare 中的区域名称。保存后自动同步解析。"
             : "保存后将通过系统 DNS 查询公开根记录，连接 Cloudflare 后可查看所有子域名。"}
       </small>
       <div className="pair">
@@ -384,7 +394,15 @@ function DomainForm({
   );
 }
 
-function RecordList({ p, d }: { p: Props; d: Domain }) {
+function RecordList({
+  p,
+  d,
+  edit,
+}: {
+  p: Props;
+  d: Domain;
+  edit: (record?: DNSRecord) => void;
+}) {
   const info = p.data.DNS[d.ID];
   const [records, set] = useState<DNSRecord[]>([]),
     [query, search] = useState(""),
@@ -430,17 +448,34 @@ function RecordList({ p, d }: { p: Props; d: Domain }) {
   );
   const [limit, more] = useState(50);
   const loading = busy || !info?.Checked;
+  const writable =
+    !!p.data.CFWrite &&
+    info?.Source === "Cloudflare" &&
+    !loading &&
+    !info.Error;
   return (
     <>
-      <div className="flex items-center justify-between gap-2">
-        <b>DNS 记录 · {info?.Count || 0}</b>
-        <button className="btn" disabled={loading} onClick={refresh}>
+      <div className="flex items-center gap-2 flex-wrap">
+        <b className="mr-auto">DNS 记录 · {info?.Count || 0}</b>
+        <button
+          className="btn"
+          disabled={loading}
+          onClick={refresh}
+          title="刷新解析"
+        >
           <RefreshCw className={loading ? "animate-spin" : ""} />
-          {loading ? "同步中" : "刷新解析"}
+          {loading ? "同步中" : "刷新"}
         </button>
+        {writable && (
+          <button className="btn primary" onClick={() => edit()}>
+            <Plus />
+            添加记录
+          </button>
+        )}
       </div>
       <small>
-        {info?.Source || "DNS"} · 只读
+        {info?.Source || "DNS"}
+        {!writable && " · 只读"}
         {info?.Synced ? " · " + new Date(info.Synced).toLocaleString() : ""}
       </small>
       {!p.demo && !p.data.Cloudflare && (
@@ -499,6 +534,18 @@ function RecordList({ p, d }: { p: Props; d: Domain }) {
               >
                 <Copy />
               </button>
+              {writable &&
+                r.ID &&
+                r.modified_on &&
+                recordTypes.includes(r.Type) && (
+                  <button
+                    className="icon"
+                    title="编辑或删除记录"
+                    onClick={() => edit(r)}
+                  >
+                    <Pencil />
+                  </button>
+                )}
             </div>
             <code>{r.Content}</code>
             <small className="flex gap-3 flex-wrap">
@@ -537,38 +584,125 @@ export function DomainDrawer({ p, id }: { p: Props; id?: string }) {
   const d = domain || blank;
   if (edit) return <DomainForm p={p} initial={d} back={() => toggle(false)} />;
   return (
+    <DomainTools
+      p={p}
+      d={d}
+      change={() => toggle(true)}
+      key={d.Name + p.data.CFWrite + p.data.Cloudflare}
+    />
+  );
+}
+function DomainTools({
+  p,
+  d,
+  change,
+}: {
+  p: Props;
+  d: Domain;
+  change: () => void;
+}) {
+  const [page, setPage] = useState<ToolPage>({ tab: "dns" });
+  const detail = !!page.tool;
+  function go(next: ToolPage) {
+    if (
+      document.querySelector("[data-cf-dirty]") &&
+      !confirm("放弃尚未提交的更改？")
+    )
+      return;
+    navigate(next);
+  }
+  function navigate(next: ToolPage) {
+    setPage(next);
+    document.querySelector(".cf-panel")?.scrollTo(0, 0);
+  }
+  const back = () => go({ tab: page.tab });
+  const done = () => navigate({ tab: page.tab });
+  const tabs = [
+    ["dns", "DNS 解析", Globe2],
+    ["routes", "Worker 路由", Route],
+    ["workers", "Worker 脚本", Code2],
+  ] as const;
+  return (
     <div className="stack">
       <div className="flex items-center gap-2">
-        <span className="domain-icon">
-          <Globe2 size={19} />
-        </span>
-        <h2 className="flex-1">{d.Name}</h2>
-        <button className="btn" onClick={() => toggle(true)}>
-          <Pencil />
-          编辑域名
-        </button>
+        {detail ? (
+          <button
+            className="icon"
+            title="返回列表"
+            onClick={() => {
+              if (!document.querySelector("[data-cf-busy]")) back();
+            }}
+          >
+            <ArrowLeft />
+          </button>
+        ) : (
+          <span className="domain-icon">
+            <Globe2 size={19} />
+          </span>
+        )}
+        <h2 className="flex-1 min-w-0">{d.Name}</h2>
+        {!detail && (
+          <button className="btn" onClick={change}>
+            <Pencil />
+            编辑域名
+          </button>
+        )}
       </div>
-      <div className="info stack">
-        <div className="flex items-center justify-between gap-2">
-          <span>{d.Registrar || "未填注册商"}</span>
-          <Expiry d={d} />
-        </div>
-        <div className="flex justify-between gap-3 flex-wrap">
-          <div>
-            <small className="block">到期日期</small>
-            <b>{d.End || "未填写"}</b>
+      {!detail && page.tab === "dns" && (
+        <div className="info stack">
+          <div className="flex items-center justify-between gap-2">
+            <span>{d.Registrar || "未填注册商"}</span>
+            <Expiry d={d} />
           </div>
-          <div>
-            <small className="block">
-              {d.AutoRenew ? "自动续费" : "手动续费"}
-            </small>
-            <b>{fee(d)}</b>
+          <div className="flex justify-between gap-3 flex-wrap">
+            <div>
+              <small className="block">到期日期</small>
+              <b>{d.End || "未填写"}</b>
+            </div>
+            <div>
+              <small className="block">
+                {d.AutoRenew ? "自动续费" : "手动续费"}
+              </small>
+              <b>{fee(d)}</b>
+            </div>
+            <RenewalLink d={d} />
           </div>
-          <RenewalLink d={d} />
+          {d.Notes && <small className="whitespace-pre-line">{d.Notes}</small>}
         </div>
-        {d.Notes && <small className="whitespace-pre-line">{d.Notes}</small>}
-      </div>
-      <RecordList p={p} d={d} />
+      )}
+      {!detail && p.data.Cloudflare && (
+        <>
+          <div className="cf-tabs">
+            {tabs.map(([tab, label, Icon]) => (
+              <button
+                key={tab}
+                aria-pressed={page.tab === tab}
+                onClick={() => go({ tab })}
+              >
+                <Icon size={16} />
+                {label}
+              </button>
+            ))}
+          </div>
+          {!p.data.CFWrite && (
+            <button className="cf-hint" onClick={() => p.open("Cloudflare")}>
+              <ShieldCheck size={16} />
+              当前为只读模式<span>管理连接 →</span>
+            </button>
+          )}
+        </>
+      )}
+      {page.tool === "record" ? (
+        <DNSForm p={p} d={d} initial={page.record} done={done} back={back} />
+      ) : page.tab === "dns" ? (
+        <RecordList
+          p={p}
+          d={d}
+          edit={(record) => go({ tab: "dns", tool: "record", record })}
+        />
+      ) : (
+        <CloudTools p={p} d={d} page={page} go={go} done={done} back={back} />
+      )}
     </div>
   );
 }
@@ -578,6 +712,7 @@ export function CloudflareForm({ p }: { p: Props }) {
     [busy, wait] = useState(false),
     [error, report] = useState("");
   const connected = p.data.Cloudflare;
+  const [edit, setEdit] = useState(!!p.data.CFWrite);
   async function submit(disconnect = false) {
     if (
       disconnect &&
@@ -592,11 +727,19 @@ export function CloudflareForm({ p }: { p: Props }) {
       await api("cloudflare", {
         Token: disconnect ? "" : token.trim(),
         Disconnect: disconnect,
+        Edit: edit,
+        Keep: connected && !token.trim(),
       });
       change("");
       await p.refresh();
       p.open("");
-      p.toast(disconnect ? "已断开连接" : "已连接，正在同步解析");
+      p.toast(
+        disconnect
+          ? "已断开连接"
+          : connected && !edit && !token.trim()
+            ? "已切换至只读模式"
+            : "已连接，正在同步解析",
+      );
     } catch (e) {
       report(String(e));
     } finally {
@@ -614,16 +757,20 @@ export function CloudflareForm({ p }: { p: Props }) {
       <div className="info stack">
         <b className="flex items-center gap-2">
           <ShieldCheck size={18} />
-          只读同步 · {connected ? "已连接" : "未连接"}
+          Cloudflare · {connected ? "已连接" : "未连接"}
         </b>
         <p>
           在 Cloudflare 创建自定义 API
-          令牌，只授权需要管理的区域，并添加以下两项读取权限。
+          令牌，将范围限定在需要管理的账户和区域。只查看 DNS 时仅需前两项。
         </p>
         <code>
           Zone · Zone · Read
           <br />
-          Zone · DNS · Read
+          Zone · DNS · {edit ? "Edit" : "Read"}
+          <br />
+          Zone · Workers Routes · {edit ? "Edit" : "Read"}
+          <br />
+          Account · Workers Scripts · {edit ? "Edit" : "Read"}
         </code>
         <a
           className="btn"
@@ -631,7 +778,7 @@ export function CloudflareForm({ p }: { p: Props }) {
           target="_blank"
           rel="noopener noreferrer"
         >
-          前往 Cloudflare 创建令牌
+          前往 Cloudflare 管理令牌
           <ArrowUpRight />
         </a>
       </div>
@@ -639,6 +786,21 @@ export function CloudflareForm({ p }: { p: Props }) {
         <small>演示模式不接受令牌，请在个人模式连接。</small>
       ) : (
         <>
+          <label className="cf-check">
+            <input
+              type="checkbox"
+              checked={edit}
+              onChange={(e) => setEdit(e.target.checked)}
+            />
+            <span>
+              允许在 CloudDeck 编辑和发布
+              <small className="block mt-1">
+                {edit
+                  ? "保存更改会影响线上资源。脚本权限适用于所选账户的 Workers。"
+                  : "默认只读。开启后还需要令牌具备对应的编辑权限。"}
+              </small>
+            </span>
+          </label>
           <label className="field">
             {connected ? "更换令牌" : "API Token"}
             <input
@@ -647,20 +809,26 @@ export function CloudflareForm({ p }: { p: Props }) {
               value={token}
               maxLength={1024}
               onChange={(e) => change(e.target.value)}
-              required
-              placeholder="粘贴只读令牌"
+              required={!connected}
+              placeholder={connected ? "留空沿用当前令牌" : "粘贴 API 令牌"}
             />
           </label>
           <small>
-            令牌加密保存在本机数据库中，不会回显或随备份导出。连接后只同步你添加的域名，不会修改实际解析。
+            令牌加密保存在服务器，不会回显或随备份导出。连接时仅读取区域与解析，其他权限在使用时检查。
           </small>
           {error && (
             <small role="alert" className="red">
               {error}
             </small>
           )}
-          <button className="btn primary" disabled={busy || !token.trim()}>
-            {busy ? "正在处理…" : "验证并连接"}
+          <button
+            className="btn primary"
+            disabled={
+              busy ||
+              (!token.trim() && (!connected || edit === !!p.data.CFWrite))
+            }
+          >
+            {busy ? "正在处理…" : connected ? "保存连接设置" : "验证并连接"}
           </button>
           {connected && (
             <button

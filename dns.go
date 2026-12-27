@@ -17,6 +17,8 @@ import (
 )
 
 type DNSRecord struct {
+	ID                  string
+	Modified            string `json:"modified_on,omitempty"`
 	Name, Type, Content string
 	TTL                 int
 	Priority            *int `json:",omitempty"`
@@ -27,7 +29,10 @@ type DNSInfo struct {
 	Checked, Synced int64
 	Count           int
 }
-type cfZone struct{ ID, Name string }
+type cfZone struct {
+	ID, Name string
+	Account  struct{ ID string }
+}
 type cfPage[T any] struct {
 	Success bool
 	Result  []T
@@ -68,17 +73,25 @@ func cfList[T any](ctx context.Context, token, path string) (cfPage[T], error) {
 	return page, nil
 }
 
-func cfRecords(ctx context.Context, token, name string) ([]DNSRecord, error) {
+func findZone(ctx context.Context, token, name string) (cfZone, error) {
 	zones, err := cfList[cfZone](ctx, token, "?name="+url.QueryEscape(name))
+	if err != nil {
+		return cfZone{}, err
+	}
+	if len(zones.Result) != 1 || !strings.EqualFold(zones.Result[0].Name, name) || !zoneID.MatchString(zones.Result[0].ID) {
+		return cfZone{}, errors.New("未找到唯一的同名 Cloudflare 区域，请核对域名和令牌授权范围")
+	}
+	return zones.Result[0], nil
+}
+
+func cfRecords(ctx context.Context, token, name string) ([]DNSRecord, error) {
+	zone, err := findZone(ctx, token, name)
 	if err != nil {
 		return nil, err
 	}
-	if len(zones.Result) != 1 || !strings.EqualFold(zones.Result[0].Name, name) || !zoneID.MatchString(zones.Result[0].ID) {
-		return nil, errors.New("未找到唯一的同名 Cloudflare 区域，请核对域名和令牌授权范围")
-	}
 	records := []DNSRecord{}
 	for page := 1; page <= 50; page++ {
-		res, err := cfList[DNSRecord](ctx, token, fmt.Sprintf("/%s/dns_records?per_page=100&page=%d", zones.Result[0].ID, page))
+		res, err := cfList[DNSRecord](ctx, token, fmt.Sprintf("/%s/dns_records?per_page=100&page=%d", zone.ID, page))
 		if err != nil {
 			return nil, err
 		}
@@ -150,12 +163,31 @@ func configureCF(w W, r R) {
 	var q struct {
 		Token      string
 		Disconnect bool
+		Edit       bool
+		Keep       bool
 	}
 	if demo || !read(r, &q) {
 		fail(w, "请在个人模式中配置")
 		return
 	}
+	cfMutations.Lock()
+	defer cfMutations.Unlock()
 	token := strings.TrimSpace(q.Token)
+	if q.Keep && !q.Disconnect {
+		if cfSecret() == "" || token != "" {
+			fail(w, "连接已变化，请刷新")
+			return
+		}
+		if !q.Edit {
+			writeLock.Lock()
+			defer writeLock.Unlock()
+			exec("DELETE FROM cf_write")
+			changed()
+			send(w, true)
+			return
+		}
+		token = openSecret(cfSecret(), "cloudflare")
+	}
 	if !q.Disconnect {
 		if len(token) < 10 || len(token) > 1024 || strings.ContainsAny(token, " \r\n\t") {
 			fail(w, "请输入 Cloudflare API Token")
@@ -186,6 +218,12 @@ func configureCF(w W, r R) {
 		_, err = tx.Exec("INSERT OR REPLACE INTO cf_config VALUES(1,?)", seal(key, token, "cloudflare"))
 	}
 	check(err)
+	_, err = tx.Exec("DELETE FROM cf_write")
+	check(err)
+	if !q.Disconnect && q.Edit {
+		_, err = tx.Exec("INSERT INTO cf_write VALUES(1,?)", b64.EncodeToString(random(16)))
+		check(err)
+	}
 	_, err = tx.Exec("DELETE FROM dns_cache")
 	check(err)
 	check(tx.Commit())
@@ -274,6 +312,7 @@ func syncDomains() {
 	}
 }
 func syncDomain(d Domain) {
+	generation := dnsGeneration.Load()
 	secret := cfSecret()
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
@@ -302,7 +341,7 @@ func syncDomain(d Domain) {
 	writeLock.Lock()
 	defer writeLock.Unlock()
 	var name string
-	if secret != cfSecret() || db.QueryRow("SELECT name FROM domains WHERE id=?", d.ID).Scan(&name) != nil || name != d.Name {
+	if generation != dnsGeneration.Load() || secret != cfSecret() || db.QueryRow("SELECT name FROM domains WHERE id=?", d.ID).Scan(&name) != nil || name != d.Name {
 		return
 	}
 	now := time.Now().UnixMilli()

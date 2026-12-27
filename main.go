@@ -67,6 +67,8 @@ func api(w W, r R) {
 		editDomain(w, r)
 	case "POST cloudflare":
 		configureCF(w, r)
+	case "POST cloudflare/manage":
+		manageCF(w, r)
 	case "GET dns", "POST dns":
 		dnsAPI(w, r)
 	case "GET events":

@@ -93,6 +93,8 @@ func editDomain(w W, r R) {
 		return
 	}
 	d := req.Domain
+	cfMutations.Lock()
+	defer cfMutations.Unlock()
 	writeLock.Lock()
 	defer writeLock.Unlock()
 	tx, err := db.Begin()

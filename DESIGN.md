@@ -25,13 +25,18 @@ Vite 完成动态导入和资源路径解析后，web/compress.mjs 为 JS 和 CS
 |scripts|id 主键，body（名称、命令）|
 |domains|id 主键，规范化域名唯一，body 含资料和并发编辑版本号|
 |dns_cache|domain 外键级联删除，来源、时间、数量、错误摘要和加密的解析记录|
-|cf_config|id=1，secret 加密只读令牌|
+|cf_config|id=1，secret 加密 Cloudflare 令牌|
+|cf_write|仅开启编辑时存在，id 关联 cf_config，revision 在连接更新时更换|
 |notices|id 为当前事件的 UUID，body 含资源、触发条件和已读或清除状态|
 |settings|id=1，body（加密通知配置、汇率）|
 
 ## 通信与信任边界
 
-域名和通知沿用登录、同源和会话校验。POST /api/domain 保存或删除本地资料，POST /api/cloudflare 连接或断开只读令牌。GET /api/dns?id=… 读取缓存，POST 到同一路径触发异步更新。Cloudflare 请求仅使用 GET，只允许固定的官方接口且不跟随重定向。POST /api/notices 按事件 ID 批量设置状态。已有 SSE 流通过 revision 事件告知其他设备刷新快照，指标仍按原有协议发送。
+域名和通知沿用登录、同源和会话校验。POST /api/domain 保存或删除本地资料，POST /api/cloudflare 管理令牌与编辑开关。GET /api/dns?id=… 读取缓存，POST 到同一路径触发异步更新。POST /api/notices 按事件 ID 批量设置状态。已有 SSE 流通过 revision 事件告知其他设备刷新快照，指标仍按原有协议发送。
+
+POST /api/cloudflare/manage 接受固定操作。routes、workers、code 只读。dns.save、dns.delete、route.save、route.delete、publish 还要匹配当前编辑配置的 revision。服务端依据本地域名查找区域和所属账户，禁止指定 API 地址或跟随重定向。写操作串行，提交前核对 DNS 修改时间、路由原值或 Worker 版本，无法防止外部客户端在最后一次核对与提交之间并发写入。
+
+Worker 代码按需读取，不持久化到 CloudDeck。服务端核对线上部署为单一版本且等于 latest，读取包括源映射的模块列表，仅替换入口内容，通过 [PATCH 最新版本](https://developers.cloudflare.com/api/workers/versions/latest/methods/edit/) 提交完整 modules 数组并要求发布。其他配置由 Cloudflare 继承。源映射文件保留，入口变动后原有的调试行号可能失效。
 
 1. 只监听回环地址。GET /api/login 返回初始化、演示和登录状态，POST 首次建立管理员或验证 bcrypt 密码与 TOTP。每 IP 15 分钟内失败五次锁定。Cookie 为 AES-GCM 密封的不透明令牌，普通会话 12 小时，记住登录 30 天。写入要求同源及自定义请求头。
 2. 其余 /api/ 路径统一校验会话。GET /api/state 提供配置快照，POST /api/save、/api/delete 编辑资源，空凭据沿用旧值。POST /api/export、/api/import 用独立口令加密备份，按 ID 合并。POST /api/security 管理安全设置。

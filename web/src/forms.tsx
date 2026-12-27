@@ -682,8 +682,15 @@ function Files({ p, id }: FormProps) {
   );
 }
 export function Drawer({ p, panel: { type, id } }: { p: Props; panel: Panel }) {
-  const close = () => p.open("");
   const ref = useRef<HTMLElement>(null);
+  const close = () => {
+    if (ref.current?.querySelector("[data-cf-busy]")) return;
+    if (
+      !ref.current?.querySelector("[data-cf-dirty]") ||
+      confirm("放弃尚未提交的更改？")
+    )
+      p.open("");
+  };
   const present = useIsPresent();
   useEffect(() => {
     const el = ref.current;
@@ -736,7 +743,9 @@ export function Drawer({ p, panel: { type, id } }: { p: Props; panel: Panel }) {
       onClick={close}
     >
       <motion.aside
-        className={type === "终端" ? "wide" : ""}
+        className={
+          type === "终端" ? "wide" : type === "域名" && id ? "cf-panel" : ""
+        }
         role="dialog"
         ref={ref}
         tabIndex={-1}

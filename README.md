@@ -30,7 +30,26 @@
 1. 在“域名管理”添加已购买的域名。可记录注册商、到期日、续费金额和币种、续费网址、自动续费状态及备注。填写到期日后，剩余不足 30 天会提醒，不足 7 天升级为紧急提醒。续费状态仅作记录。
 2. 未连接 Cloudflare 时，个人模式通过系统解析器查询根域名的公开 A、AAAA、NS、MX 和 TXT 记录。需要完整的子域名列表时，在 [Cloudflare 创建 API 令牌](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/)，仅为需要管理的区域授予 [Zone Read 和 DNS Read](https://developers.cloudflare.com/fundamentals/api/reference/permissions/)。
 3. 在“域名管理 → 连接 Cloudflare”中验证令牌。使用与 Cloudflare 区域相同的域名，程序会自动获取该区域的解析记录。每 6 小时刷新，可手动刷新。同步失败保留上次结果，约 15 分钟后重试。每个区域支持最多 5000 条、合计 4 MiB 的解析数据。
-4. 解析只读。删除本地域名或断开连接不会更改服务商的记录。令牌和解析缓存加密存放在数据库中。加密 JSON 备份包含域名资料，不包含令牌、解析缓存或通知已读状态。迁移到新实例后需重新连接。请勿在备注或续费网址中保存凭据。
+4. 新连接和旧版升级默认只读。删除本地域名或断开连接不会更改服务商的记录。令牌和解析缓存加密存放在数据库中。加密 JSON 备份包含域名资料，不包含令牌、解析缓存或通知已读状态。迁移到新实例后需重新连接。请勿在备注或续费网址中保存凭据。
+
+### 编辑 DNS、路由及 Worker 脚本
+
+在「域名管理 → 管理连接」勾选「允许在 CloudDeck 编辑和发布」，保存连接设置。若刚在 Cloudflare 调整了原令牌权限，令牌输入框留空即可。连接时只验证区域与 DNS 读取能力，其他权限在操作时检查。可随时切回只读。
+
+|用途|令牌范围|权限|
+|---|---|---|
+|基础连接|Zone|Zone · Read 和 DNS · Read|
+|修改解析|Zone|DNS · Edit|
+|查看或编辑路由|Zone|Workers Routes · Read 或 Edit|
+|查看或发布代码|Account|Workers Scripts · Read 或 Edit|
+
+只授权所需区域和账户。脚本属于整个账户，一个 Worker 可能同时服务多个域名。只发布来源可信的代码，它将能使用该 Worker 的绑定和密钥。
+
+- **DNS 解析** 支持 A、AAAA、CNAME、TXT、MX、NS 的新增、修改和删除。其他类型仅展示。变更提交到 Cloudflare 后自动重新同步。编辑现有记录时保留记录类型。
+- **Worker 路由** 可选择已代理的子域名、使用路径模板、指定 Worker 或设置跳过 Worker 的例外路径。路由本身不会创建或修改 DNS。填写路径时留意 [Cloudflare 匹配规则](https://developers.cloudflare.com/workers/configuration/routing/routes/)，例如 `/sub*` 会匹配带参数的请求，也匹配 `/subscribe`。
+- **替换 JS** 从路由点脚本名，或在「Worker 脚本」选择已有 Worker。可以下载当前代码、选择或拖入 JS、直接编辑、查找替换。草稿仅在浏览器内存中，确认发布后该 Worker 的全部流量将使用新版本。JS 入口限 1 MiB，模块合计限 2 MiB，需提供可直接运行的 UTF-8 文件，面板不编译源码。
+- **恢复代码** 在「历史版本」选择以前上线的版本，载入草稿、检查差异再发布。最多列出最近 10 个独占全部流量的不同版本。此操作仅恢复入口 JS，当前环境变量、其他模块和绑定会保留。分流中、有未发布版本、无法识别入口或需要完整回滚时，请使用 Cloudflare 控制台。
+- 超时或返回结果不确定时，先刷新并在 Cloudflare 核对，避免重复提交。请避免在其他工具中同时发布。演示模式禁用全部 Cloudflare 远程操作。
 
 ## 2. 新建自己的管理库
 
