@@ -12,8 +12,29 @@ import (
 )
 
 type workerItem struct {
-	Name    string
-	Updated string `json:"updated_on"`
+	Name             string
+	Updated          string `json:"updated_on"`
+	Hosts            []string
+	HostsUnavailable bool
+}
+
+// Custom domains are account bindings, independent of zone route patterns.
+func (c cfClient) attachHosts(items []workerItem) {
+	type binding struct {
+		Service, Hostname string
+		Enabled           *bool
+	}
+	res, err := cfCall[[]binding](c, "GET", "/accounts/"+c.zone.Account.ID+"/workers/domains", "Workers Scripts Read", nil)
+	hosts := map[string][]string{}
+	for _, b := range res.Result {
+		if b.Hostname != "" && (b.Enabled == nil || *b.Enabled) {
+			hosts[b.Service] = append(hosts[b.Service], b.Hostname)
+		}
+	}
+	for i := range items {
+		items[i].Hosts = hosts[items[i].Name]
+		items[i].HostsUnavailable = err != nil || res.Result == nil || res.Info.Pages > 1
+	}
 }
 
 func (c cfClient) workers() ([]workerItem, error) {
@@ -33,6 +54,9 @@ func (c cfClient) workers() ([]workerItem, error) {
 				return nil, errors.New("Worker 列表有变化，请刷新")
 			}
 			sort.Slice(items, func(i, j int) bool { return items[i].Name < items[j].Name })
+			if len(items) > 0 {
+				c.attachHosts(items)
+			}
 			return items, nil
 		}
 	}

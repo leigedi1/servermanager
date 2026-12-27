@@ -24,7 +24,12 @@ export type ToolPage = {
   script?: string;
 };
 type Route = { ID: string; Pattern: string; Script: string };
-type Worker = { Name: string; updated_on: string };
+type Worker = {
+  Name: string;
+  updated_on: string;
+  Hosts?: string[];
+  HostsUnavailable?: boolean;
+};
 type Tools = Scope & {
   page: ToolPage;
   go: (a: ToolPage) => void;
@@ -489,7 +494,10 @@ function CloudList({
   const routes = kind === "routes";
   if (!data) return <CloudStatus error={error} refresh={refresh} />;
   const rows = data.filter((x) =>
-    ("Name" in x ? x.Name : x.Pattern + " " + x.Script)
+    ("Name" in x
+      ? [x.Name, ...(x.Hosts || [])].join(" ")
+      : x.Pattern + " " + x.Script
+    )
       .toLowerCase()
       .includes(query.trim().toLowerCase()),
   );
@@ -497,7 +505,7 @@ function CloudList({
     <>
       <div className="cf-line">
         <b className="mr-auto">
-          {routes ? "域名路由" : "账户脚本"} · {data.length}
+          {routes ? "域名路由" : "生产应用"} · {data.length}
         </b>
         <button className="btn" onClick={refresh}>
           <RefreshCw />
@@ -512,13 +520,15 @@ function CloudList({
       </div>
       <small>
         {routes
-          ? "按路径将访问交给 Worker。点击脚本名可直接查看或替换代码。"
-          : "显示当前域名所属账户的 Workers，包括未绑定本域名的脚本。修改脚本会影响它的所有路由。"}
+          ? "这里仅列出路径路由。通过自定义域名访问的脚本，请到「Worker 应用」编辑代码。"
+          : "选择应用即可查看入口 JS。使用自定义域名的应用无需创建路径路由。发布会影响该应用的全部访问地址。"}
       </small>
       {data.length > 0 && (
         <input
           type="search"
-          placeholder={routes ? "搜索域名、路径或脚本" : "搜索 Worker 名称"}
+          placeholder={
+            routes ? "搜索域名、路径或脚本" : "搜索应用名称或自定义域名"
+          }
           value={query}
           onChange={(e) => search(e.target.value)}
         />
@@ -605,6 +615,14 @@ export function CloudTools(props: Tools) {
             </span>
             <span className="flex-1 min-w-0">
               <b>{w.Name}</b>
+              {w.Hosts?.map((host) => (
+                <span className="block mt-1 text-[var(--accent)]" key={host}>
+                  {host}
+                </span>
+              ))}
+              {w.HostsUnavailable && (
+                <small className="block orange">自定义域名列表未完整加载</small>
+              )}
               {w.updated_on && (
                 <small className="block mt-1">
                   更新于 {new Date(w.updated_on).toLocaleString()}
@@ -615,12 +633,12 @@ export function CloudTools(props: Tools) {
               {writable ? (
                 <>
                   <Code2 size={16} />
-                  编辑脚本
+                  编辑代码
                 </>
               ) : (
                 <>
                   <ShieldCheck size={16} />
-                  查看脚本
+                  查看代码
                 </>
               )}
               <ArrowRight size={15} />

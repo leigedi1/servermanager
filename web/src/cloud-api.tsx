@@ -47,6 +47,12 @@ export function CloudStatus({
       {error ? (
         <>
           <span className="orange flex-1">{error}</span>
+          {error.includes("Workers Scripts") && (
+            <small className="basis-full">
+              请在令牌中添加账户策略，选中应用所属账户，授予 Workers
+              脚本读取和编辑权限。区域策略里的 Workers 路由只管理访问入口。
+            </small>
+          )}
           {error.includes("权限") && (
             <a
               className="btn"

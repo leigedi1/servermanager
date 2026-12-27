@@ -744,7 +744,11 @@ export function Drawer({ p, panel: { type, id } }: { p: Props; panel: Panel }) {
     >
       <motion.aside
         className={
-          type === "终端" ? "wide" : type === "域名" && id ? "cf-panel" : ""
+          type === "终端"
+            ? "wide"
+            : (type === "域名" || type === "Worker 应用") && id
+              ? "cf-panel"
+              : ""
         }
         role="dialog"
         ref={ref}
@@ -795,8 +799,8 @@ export function Drawer({ p, panel: { type, id } }: { p: Props; panel: Panel }) {
         </div>
         {type === "Cloudflare" ? (
           <CloudflareForm p={p} />
-        ) : type === "域名" ? (
-          <DomainDrawer p={p} id={id} />
+        ) : type === "域名" || type === "Worker 应用" ? (
+          <DomainDrawer p={p} id={id} workers={type === "Worker 应用"} />
         ) : type === "账户" ? (
           <AccountForm p={p} id={id} />
         ) : type === "服务器" ? (

@@ -114,6 +114,15 @@ export function Domains(p: Props) {
                 : "连接后自动同步子域名，还可管理路由和发布 Worker 脚本。"}
           </small>
         </div>
+        {Cloudflare && domains.length > 0 && (
+          <button
+            className="btn primary"
+            onClick={() => p.open("Worker 应用", domains[0].ID)}
+          >
+            <Code2 />
+            Worker 应用
+          </button>
+        )}
         <button className="btn" onClick={() => p.open("Cloudflare")}>
           <Link2 />
           {Cloudflare ? "管理连接" : "连接 Cloudflare"}
@@ -577,7 +586,15 @@ function RecordList({
   );
 }
 
-export function DomainDrawer({ p, id }: { p: Props; id?: string }) {
+export function DomainDrawer({
+  p,
+  id,
+  workers = false,
+}: {
+  p: Props;
+  id?: string;
+  workers?: boolean;
+}) {
   const [edit, toggle] = useState(!id);
   const domain = p.data.Domains.find((d) => d.ID === id);
   if (id && !domain) return <small>域名已移除</small>;
@@ -585,6 +602,7 @@ export function DomainDrawer({ p, id }: { p: Props; id?: string }) {
   if (edit) return <DomainForm p={p} initial={d} back={() => toggle(false)} />;
   return (
     <DomainTools
+      workers={workers}
       p={p}
       d={d}
       change={() => toggle(true)}
@@ -593,6 +611,7 @@ export function DomainDrawer({ p, id }: { p: Props; id?: string }) {
   );
 }
 function DomainTools({
+  workers,
   p,
   d,
   change,
@@ -600,8 +619,11 @@ function DomainTools({
   p: Props;
   d: Domain;
   change: () => void;
+  workers: boolean;
 }) {
-  const [page, setPage] = useState<ToolPage>({ tab: "dns" });
+  const [page, setPage] = useState<ToolPage>({
+    tab: workers ? "workers" : "dns",
+  });
   const detail = !!page.tool;
   function go(next: ToolPage) {
     if (
@@ -619,8 +641,8 @@ function DomainTools({
   const done = () => navigate({ tab: page.tab });
   const tabs = [
     ["dns", "DNS 解析", Globe2],
-    ["routes", "Worker 路由", Route],
-    ["workers", "Worker 脚本", Code2],
+    ["workers", "Worker 应用", Code2],
+    ["routes", "路径路由", Route],
   ] as const;
   return (
     <div className="stack">
@@ -640,8 +662,26 @@ function DomainTools({
             <Globe2 size={19} />
           </span>
         )}
-        <h2 className="flex-1 min-w-0">{d.Name}</h2>
-        {!detail && (
+        {workers && !detail && p.data.Domains.length > 1 ? (
+          <label className="field">
+            通过以下域名选择所属账户
+            <select
+              value={d.ID}
+              onChange={(e) => p.open("Worker 应用", e.target.value)}
+            >
+              {p.data.Domains.map((x) => (
+                <option key={x.ID} value={x.ID}>
+                  {x.Name}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : (
+          <h2 className="flex-1 min-w-0">
+            {workers ? "Cloudflare Workers" : d.Name}
+          </h2>
+        )}
+        {!workers && !detail && (
           <button className="btn" onClick={change}>
             <Pencil />
             编辑域名
@@ -672,18 +712,20 @@ function DomainTools({
       )}
       {!detail && p.data.Cloudflare && (
         <>
-          <div className="cf-tabs">
-            {tabs.map(([tab, label, Icon]) => (
-              <button
-                key={tab}
-                aria-pressed={page.tab === tab}
-                onClick={() => go({ tab })}
-              >
-                <Icon size={16} />
-                {label}
-              </button>
-            ))}
-          </div>
+          {!workers && (
+            <div className="cf-tabs">
+              {tabs.map(([tab, label, Icon]) => (
+                <button
+                  key={tab}
+                  aria-pressed={page.tab === tab}
+                  onClick={() => go({ tab })}
+                >
+                  <Icon size={16} />
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
           {!p.data.CFWrite && (
             <button className="cf-hint" onClick={() => p.open("Cloudflare")}>
               <ShieldCheck size={16} />
@@ -772,6 +814,10 @@ export function CloudflareForm({ p }: { p: Props }) {
           <br />
           Account · Workers Scripts · {edit ? "Edit" : "Read"}
         </code>
+        <small>
+          编辑代码需要在「账户」范围添加 Workers 脚本权限。若只看到 Workers
+          路由，请从区域策略返回，添加账户策略并选择 Worker 所属账户。
+        </small>
         <a
           className="btn"
           href="https://dash.cloudflare.com/profile/api-tokens"
