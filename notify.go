@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log"
 	"net"
 	"net/http"
 	"net/smtp"
@@ -103,86 +102,82 @@ func testPush(w W, r R) {
 	send(w, true)
 }
 
-// Only the monitor loop mutates this state. Prices change more often than alert levels.
-type alertHistory struct {
-	destination [32]byte
-	sent        map[string]time.Time
-}
-
-func (h *alertHistory) pending(v Settings, ms map[string]Metric, now time.Time) string {
+// Called under writeLock after reconciliation. Persist the cooldown before
+// dispatch so restarting the service cannot re-send an in-flight notification.
+func pendingAlerts(v Settings, notices []Notice, accounts []Account, domains []Domain, servers []Server, ms map[string]Metric, now time.Time) string {
 	if v.Channel == "" {
-		h.sent = nil
 		return ""
 	}
-	destination := sha256.Sum256([]byte(v.Channel + "\x00" + v.URL + "\x00" + v.Target))
-	if destination != h.destination {
-		h.destination = destination
-		h.sent = nil
+	dest := sha256.Sum256([]byte(v.Channel + "\x00" + v.URL + "\x00" + v.Target + "\x00" + v.SMTP))
+	due := map[string]string{}
+	for _, n := range notices {
+		if n.State == "unread" {
+			due[n.Kind+":"+n.Target] = n.ID
+		}
 	}
-	today, _ := time.Parse(time.DateOnly, now.Format(time.DateOnly))
-	var notices []string
-	active := make(map[string]time.Time)
+	if len(due) == 0 {
+		return ""
+	}
+	rows, err := db.Query("SELECT id FROM notice_delivery WHERE destination=? AND next_at>?", dest[:], now.Unix())
+	check(err)
+	defer rows.Close()
+	recent := map[string]bool{}
+	for rows.Next() {
+		var id string
+		check(rows.Scan(&id))
+		recent[id] = true
+	}
+	check(rows.Err())
+	check(rows.Close())
+	var messages, ids []string
 	add := func(key, message string) {
-		last, ok := h.sent[key]
-		if !ok || now.Sub(last) >= 24*time.Hour {
-			notices = append(notices, message)
-			last = now
-		}
-		active[key] = last
-	}
-	for _, a := range list[Account]("accounts") {
-		a.Balance = a.available(now)
-		end, _ := time.Parse(time.DateOnly, a.End)
-		days := int(end.Sub(today).Hours() / 24)
-		ratio := 1.0
-		if a.Total > 0 {
-			ratio = float64(a.Balance) / float64(a.Total)
-		} else if a.Balance == 0 {
-			ratio = 0
-		}
-		if days < 30 || ratio < 0.2 {
-			level := "预警"
-			if days < 7 || ratio < 0.05 {
-				level = "紧急"
-			}
-			label := "余额"
-			if a.Pricing != nil {
-				label = "估算余额"
-			}
-			key := fmt.Sprintf("account:%s:%t:%t:%t:%t:%t:%t", a.ID, days < 30, days < 7, days <= 0, ratio < 0.2, ratio < 0.05, a.Balance == 0)
-			add(key, fmt.Sprintf("【%s】%s · %s 到期 · %s %.2f %s", level, a.Name, a.End, label, float64(a.Balance)/100, a.Currency))
+		if id := due[key]; id != "" && !recent[id] {
+			ids = append(ids, id)
+			messages = append(messages, message)
 		}
 	}
-	for _, d := range list[Domain]("domains") {
+	for _, a := range accounts {
+		if due["account:"+a.ID] == "" {
+			continue
+		}
+		level := "预警"
+		if expiryBand(untilDate(a.End, now)) >= 2 || creditBand(a, now) >= 2 {
+			level = "紧急"
+		}
+		label := "余额"
+		if a.Pricing != nil {
+			label = "估算余额"
+		}
+		add("account:"+a.ID, fmt.Sprintf("【%s】%s · %s 到期 · %s %.2f %s", level, a.Name, a.End, label, float64(a.available(now))/100, a.Currency))
+	}
+	for _, d := range domains {
+		if due["domain:"+d.ID] == "" {
+			continue
+		}
 		days := untilDate(d.End, now)
-		if band := expiryBand(days); band > 0 {
-			label := fmt.Sprintf("剩余 %d 天", days)
-			if days == 0 {
-				label = "今天到期"
-			} else if days < 0 {
-				label = "已过期"
-			}
-			add(fmt.Sprintf("domain:%s:%s:%d", d.ID, d.End, band), fmt.Sprintf("【域名续费】%s · %s · %s 到期", d.Name, label, d.End))
+		label := fmt.Sprintf("剩余 %d 天", days)
+		if days == 0 {
+			label = "今天到期"
+		} else if days < 0 {
+			label = "已过期"
 		}
+		add("domain:"+d.ID, fmt.Sprintf("【域名续费】%s · %s · %s 到期", d.Name, label, d.End))
 	}
-	for _, s := range list[Server]("servers") {
+	for _, s := range servers {
 		if m, ok := ms[s.ID]; ok && m.Status != "在线" {
-			add("server:"+s.ID+":"+m.Status, "【主机异常】"+s.Name+" · "+m.Status)
+			add("server:"+s.ID, "【主机异常】"+s.Name+" · "+m.Status)
 		}
 	}
-	h.sent = active
-	return strings.Join(notices, "\n")
-}
-
-func (h *alertHistory) alerts(ms map[string]Metric) {
-	v := settings()
-	msg := h.pending(v, ms, time.Now())
-	if msg == "" {
-		return
+	if len(ids) == 0 {
+		return ""
 	}
-	go func() {
-		if !deliver(v, msg) {
-			log.Print("通知发送失败，请检查配置")
-		}
-	}()
+	tx, err := db.Begin()
+	check(err)
+	defer tx.Rollback()
+	for _, id := range ids {
+		_, err = tx.Exec("INSERT OR REPLACE INTO notice_delivery(id,destination,next_at) VALUES(?,?,?)", id, dest[:], now.Add(24*time.Hour).Unix())
+		check(err)
+	}
+	check(tx.Commit())
+	return strings.Join(messages, "\n")
 }

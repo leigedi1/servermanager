@@ -29,6 +29,7 @@ Vite 完成动态导入和资源路径解析后，web/compress.mjs 为 JS 和 CS
 |ali_config|id=1，secret 加密 RAM 凭据，revision 非空时允许编辑|
 |cf_write|仅开启编辑时存在，id 关联 cf_config，revision 在连接更新时更换|
 |notices|id 为当前事件的 UUID，body 含资源、触发条件和已读或清除状态|
+|notice_delivery|按事件 ID 保存接收端摘要和下次允许推送的时间，事件解除时级联删除|
 |settings|id=1，body（加密通知配置、汇率）|
 
 ## 通信与信任边界

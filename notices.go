@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"log"
 	"sync/atomic"
 	"time"
 
@@ -54,10 +55,22 @@ func creditBand(a Account, now time.Time) int {
 	return 0
 }
 
-func syncNotices() {
+func syncNotices(ms map[string]Metric) {
 	writeLock.Lock()
 	defer writeLock.Unlock()
-	reconcile(list[Account]("accounts"), list[Domain]("domains"), list[Server]("servers"))
+	accounts, domains, servers := list[Account]("accounts"), list[Domain]("domains"), list[Server]("servers")
+	notices := reconcile(accounts, domains, servers)
+	if demo || len(notices) == 0 {
+		return
+	}
+	v := settings()
+	if msg := pendingAlerts(v, notices, accounts, domains, servers, ms, time.Now()); msg != "" {
+		go func() {
+			if !deliver(v, msg) {
+				log.Print("通知发送失败，请检查配置")
+			}
+		}()
+	}
 }
 
 // Caller holds writeLock. No writes on an ordinary monitoring tick.

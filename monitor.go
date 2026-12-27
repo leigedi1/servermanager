@@ -216,7 +216,6 @@ func demoFrame(servers []Server, now time.Time) {
 	}
 }
 func monitor() {
-	var notifications alertHistory
 	tick := time.NewTicker(interval)
 	defer tick.Stop()
 	// A job owns its SSH session until it reports back. A slow host never
@@ -261,10 +260,8 @@ func monitor() {
 		}
 		if demo {
 			demoFrame(servers, time.Now())
-		} else {
-			notifications.alerts(current)
 		}
-		syncNotices()
+		syncNotices(current)
 	}
 	poll()
 	active := 0

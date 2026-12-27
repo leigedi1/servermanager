@@ -133,10 +133,10 @@ export function NoticeCenter({ p, dueOnly }: { p: Props; dueOnly: boolean }) {
           </div>
           <small>
             {cleared
-              ? "恢复后会移回已读列表。"
+              ? "恢复后移回已读列表，仍暂停推送。"
               : "未读 " +
                 unread.length +
-                " 条 · 清除仅隐藏站内通知，不影响监控和外部推送。"}
+                " 条 · 已读或清除后停止本次推送。风险升级或恢复后再次发生会重新提醒。"}
           </small>
         </>
       )}
