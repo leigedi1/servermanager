@@ -45,7 +45,7 @@ export function AliCard({ p }: { p: Props }) {
       )}
       <button className="btn" onClick={() => p.open("阿里云连接")}>
         <Link2 />
-        {p.data.Aliyun ? "管理阿里云" : "连接阿里云"}
+        {p.data.Aliyun ? "管理连接" : "连接阿里云"}
       </button>
     </div>
   );
