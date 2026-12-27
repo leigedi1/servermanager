@@ -1,0 +1,140 @@
+.job {
+  padding: 22px;
+  min-width: 0;
+}
+.job-line,
+.job-search,
+.job-symbol {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.job-line {
+  flex-wrap: wrap;
+}
+.job-title {
+  flex: 1;
+  min-width: min(180px, 100%);
+  overflow-wrap: anywhere;
+}
+.job-title small {
+  display: block;
+  margin-top: 5px;
+}
+.job-symbol {
+  background: var(--lav);
+  color: var(--accent);
+  width: 44px;
+  height: 44px;
+  justify-content: center;
+  border-radius: 13px;
+}
+.job-search {
+  position: relative;
+  color: var(--dim);
+  max-width: 100%;
+}
+.job-search svg {
+  position: absolute;
+  left: 12px;
+}
+.job-search input:not([type="checkbox"]) {
+  padding-left: 36px;
+  width: 260px;
+  max-width: 100%;
+}
+.job pre,
+.job-node pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 240px;
+  overflow: auto;
+  font:
+    12px/1.65 ui-monospace,
+    Consolas,
+    monospace;
+  padding: 12px 15px;
+  border-radius: 9px;
+  background: var(--soft);
+  color: var(--dim);
+  margin: 16px 0 0;
+  border: 1px solid var(--line);
+}
+.job-results {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
+  margin-top: 16px;
+}
+.job-node,
+.job-targets {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 18px;
+}
+.job-node details {
+  border-top: 1px solid var(--line);
+  margin-top: 16px;
+  padding-top: 12px;
+  font-size: 12px;
+  color: var(--dim);
+}
+.job-node summary {
+  cursor: pointer;
+}
+.job-node pre {
+  margin: 10px 0;
+}
+.job-amount {
+  font-size: 28px;
+  letter-spacing: -0.035em;
+}
+.quota-meter {
+  height: 7px;
+  margin: 12px 0;
+  background: var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.quota-meter div {
+  height: 100%;
+  transform-origin: left;
+  transition: transform 0.35s;
+}
+.job-targets button {
+  color: var(--accent);
+  font-size: 12px;
+}
+.job-targets label {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.job-targets > div {
+  margin-bottom: 12px;
+}
+.job-targets label:last-child {
+  padding-bottom: 0;
+}
+.job-targets small {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 540px) {
+  .job,
+  .job-node,
+  .job-targets {
+    padding: 14px;
+  }
+  .job-search {
+    width: 100%;
+  }
+  .job-search input:not([type="checkbox"]) {
+    width: 100%;
+  }
+  .job > .job-line > .btn {
+    flex: 1;
+  }
+  .job-title {
+    min-width: calc(100% - 56px);
+  }
+}

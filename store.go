@@ -33,7 +33,6 @@ type Server struct {
 	ID, Name, Account, Host, User, Auth, Region, Spec, Tags, Notes, Fingerprint, Secret string
 	Port                                                                                int
 }
-type Script struct{ ID, Name, Command string }
 type Settings struct {
 	CNY, EUR, JPY                              float64
 	Channel, URL, Target, SMTP, User, Password string
@@ -323,8 +322,14 @@ func mutate(w W, r R, path string) {
 		case "scripts":
 			s := a.Script
 			s.ID = id(s.ID)
-			if s.Name == "" || s.Command == "" {
-				fail(w, "脚本不能为空")
+			s.Name = strings.TrimSpace(s.Name)
+			s.Command = normalCommand(s.Command)
+			if s.Name == "" || s.Command == "" || len(s.Command) > 65536 || batStart.MatchString(s.Command) {
+				fail(w, "请输入名称和 64 KiB 以内的 Linux 命令，BAT 请先转换")
+				return
+			}
+			if err := checkTargets(s.Targets); err != nil {
+				fail(w, err.Error())
 				return
 			}
 			exec("INSERT OR REPLACE INTO scripts VALUES(?,?)", s.ID, encode(s))
@@ -406,7 +411,7 @@ func seed() {
 	}
 	amount := int64(1200)
 	check(saveDomain(tx, &Domain{Name: "example.com", Registrar: "示例注册商", Currency: "USD", Renewal: &amount, End: day(12), RenewURL: "https://example.com", Notes: "演示域名 · 解析记录为模拟数据"}))
-	_, e = tx.Exec("INSERT INTO scripts VALUES('sys',?)", encode(Script{"sys", "系统概况", "uptime && df -h"}))
+	_, e = tx.Exec("INSERT INTO scripts VALUES('sys',?)", encode(Script{ID: "sys", Name: "系统概况", Command: "uptime && df -h"}))
 	check(e)
 	check(tx.Commit())
 }

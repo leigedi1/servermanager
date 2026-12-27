@@ -36,7 +36,8 @@ import {
 } from "./model";
 import { Dashboard, Accounts, Brand, transition } from "./ui";
 import { Domains } from "./domains";
-import { Scripts, Drawer } from "./forms";
+import { Drawer } from "./forms";
+import { Scripts } from "./scripts";
 import Settings from "./settings";
 import { Avatar } from "./avatar";
 import { LoginSky } from "./art";

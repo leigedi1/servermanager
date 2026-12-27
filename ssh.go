@@ -166,6 +166,7 @@ func remote(w W, r R, op string) {
 		Server            Server
 		ID, Path, Command string
 		IDs               []string
+		Detailed          bool
 	}
 	if op == "upload" {
 		a.ID = r.URL.Query().Get("id")
@@ -185,19 +186,40 @@ func remote(w W, r R, op string) {
 		return
 	}
 	if op == "run" {
+		a.Command = normalCommand(a.Command)
+		if a.Command == "" || len(a.Command) > 65536 || batStart.MatchString(a.Command) || len(a.IDs) == 0 {
+			fail(w, "请先选择节点并将 BAT 转为 Linux 命令")
+			return
+		}
+		if e := checkTargets(a.IDs); e != nil {
+			fail(w, e.Error())
+			return
+		}
 		results := map[string]string{}
+		type execution struct{ Output, Error string }
+		detail := map[string]execution{}
 		for _, id := range a.IDs {
 			if !valid(r.Context(), token(r)) || r.Context().Err() != nil {
 				break
 			}
 			c, e := connect(server(id), nil)
 			if e == nil {
+				ctx, cancel := context.WithCancel(r.Context())
+				go watch(ctx, token(r), func() { c.Close() })
 				results[id], e = run(c, a.Command, 30*time.Second)
+				cancel()
 				c.Close()
 			}
+			item := execution{Output: results[id]}
 			if e != nil {
+				item.Error = e.Error()
 				results[id] += "\n" + e.Error()
 			}
+			detail[id] = item
+		}
+		if a.Detailed {
+			send(w, detail)
+			return
 		}
 		send(w, results)
 		return

@@ -65,6 +65,8 @@ func api(w W, r R) {
 		state(w)
 	case "POST notices":
 		markNotices(w, r)
+	case "POST scripts/preview":
+		previewBAT(w, r)
 	case "POST inventory":
 		if demo {
 			fail(w, "演示模式不连接真实账户")
@@ -154,6 +156,7 @@ func main() {
 	if demo {
 		seed()
 	}
+	migrateQuota()
 	go monitor()
 	go dnsWorker()
 	if !demo {

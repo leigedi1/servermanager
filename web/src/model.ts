@@ -73,7 +73,13 @@ export type Metric = {
   Down: number;
   Uptime: number;
 };
-export type Script = { ID: string; Name: string; Command: string };
+export type Script = {
+  ID: string;
+  Name: string;
+  Command: string;
+  Targets?: string[] | null;
+  Quick?: boolean;
+};
 export type Config = {
   CNY: number;
   EUR: number;

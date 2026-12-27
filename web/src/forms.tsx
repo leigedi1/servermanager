@@ -19,7 +19,6 @@ import {
   Upload,
   X,
   Pencil,
-  Plus,
   Save,
 } from "lucide-react";
 import { motion, useIsPresent } from "motion/react";
@@ -39,12 +38,12 @@ import {
   type Props,
   type Server,
   type Account,
-  type Script,
   type Panel,
 } from "./model";
 import { DomainDrawer, CloudflareForm } from "./domains";
 import { AliForm, ESA } from "./aliyun";
 import { NoticeCenter } from "./notices";
+import { ScriptForm, Run } from "./scripts";
 import { Credit, Status, Usage } from "./ui";
 const Console = lazy(() => import("./terminal"));
 export function Field({
@@ -473,127 +472,6 @@ function Detail({ p, s }: { p: Props; s: Server }) {
       </div>
       <small>备注</small>
       <p className="whitespace-pre-wrap">{s.Notes || "暂无备注"}</p>
-    </div>
-  );
-}
-function ScriptForm({ p, id }: FormProps) {
-  const [s, set] = useState<Script>(
-    p.data.Scripts.find((s) => s.ID === id) || {
-      Name: "",
-      ID: "",
-      Command: "",
-    },
-  );
-  const field = inputFor(s, set);
-  return (
-    <form className="stack" onSubmit={(e) => e.preventDefault()}>
-      {field("Name", "脚本名称", "text", true)}
-      {field("Command", "命令", "area", true)}
-      <Actions p={p} id={id} kind="scripts" body={{ Script: s }} />
-    </form>
-  );
-}
-export function Scripts(p: Props) {
-  return (
-    <div className="cards">
-      {p.data.Scripts.map((s) => (
-        <div className="surface accountCard" key={s.ID}>
-          <h2>{s.Name}</h2>
-          <pre>{s.Command}</pre>
-          <div className="flex gap-2">
-            <button className="btn" onClick={() => p.open("脚本", s.ID)}>
-              <Pencil />
-              编辑
-            </button>
-            <button
-              className="btn primary"
-              onClick={() => p.open("执行", s.ID)}
-            >
-              <Play />
-              执行
-            </button>
-          </div>
-        </div>
-      ))}
-      <button className="surface empty newCard" onClick={() => p.open("脚本")}>
-        <Plus className="inline" size={16} /> 新建脚本
-      </button>
-    </div>
-  );
-}
-function Run({ p, id }: FormProps) {
-  const [ids, set] = useState(
-      p.data.Servers.filter((s) => s.ID === id).map((s) => s.ID),
-    ),
-    [cmd, edit] = useState(
-      p.data.Scripts.find((s) => s.ID === id)?.Command || "",
-    ),
-    [out, result] = useState<Record<string, string>>({}),
-    [busy, wait] = useState(false);
-  async function start() {
-    if (
-      !confirm("确认在选中的 " + ids.length + " 台服务器上执行此命令？\n" + cmd)
-    )
-      return;
-    wait(true);
-    try {
-      result(
-        p.demo
-          ? Object.fromEntries(ids.map((i) => [i, "[演示] 未向主机发送命令"]))
-          : await api("run", { IDs: ids, Command: cmd }),
-      );
-    } catch (e) {
-      p.toast(String(e));
-    } finally {
-      wait(false);
-    }
-  }
-  return (
-    <div className="stack">
-      <select value="" onChange={(e) => edit(e.target.value)}>
-        <option value="">从脚本库选择</option>
-        {p.data.Scripts.map((s) => (
-          <option key={s.ID} value={s.Command}>
-            {s.Name}
-          </option>
-        ))}
-      </select>
-      <textarea
-        rows={5}
-        placeholder="输入命令"
-        value={cmd}
-        onChange={(e) => edit(e.target.value)}
-      />
-      {p.data.Servers.map((s) => (
-        <label key={s.ID}>
-          <input
-            type="checkbox"
-            checked={ids.includes(s.ID)}
-            onChange={(e) =>
-              set(
-                e.target.checked
-                  ? [...ids, s.ID]
-                  : ids.filter((i) => i !== s.ID),
-              )
-            }
-          />{" "}
-          {s.Name} · {s.Host}
-        </label>
-      ))}
-      <button
-        className="btn primary"
-        disabled={busy || !ids.length || !cmd}
-        onClick={start}
-      >
-        {busy ? "执行中…" : "执行命令"}
-      </button>
-      {Object.entries(out).map(([i, t]) => (
-        <pre key={i}>
-          {p.data.Servers.find((s) => s.ID === i)?.Name}
-          {"\n"}
-          {t || "完成"}
-        </pre>
-      ))}
     </div>
   );
 }
