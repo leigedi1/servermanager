@@ -1,3 +1,4 @@
+import { Avatar } from "./avatar";
 import { Palette } from "./palette";
 import { useEffect, useState } from "react";
 import { KeyRound, RefreshCw, ShieldCheck } from "lucide-react";
@@ -285,6 +286,13 @@ export default function Settings(p: Props) {
       <Palette />
       <section className="surface stack">
         <h2>登录与安全</h2>
+        <div className="flex items-center gap-3">
+          <Avatar data={p.data} />
+          <b className="flex-1 truncate">{p.data.Name}</b>
+          <button className="btn" onClick={() => p.open("设置头像")}>
+            设置头像
+          </button>
+        </div>
         {p.demo ? (
           <small>演示模式锁定密码和两步验证。个人模式可配置 TOTP。</small>
         ) : (

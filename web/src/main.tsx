@@ -38,6 +38,7 @@ import { Dashboard, Accounts, Brand, transition } from "./ui";
 import { Domains } from "./domains";
 import { Scripts, Drawer } from "./forms";
 import Settings from "./settings";
+import { Avatar } from "./avatar";
 import { LoginSky } from "./art";
 import { useLive } from "./live";
 import { RefreshCw, WifiOff } from "lucide-react";
@@ -325,12 +326,16 @@ function App() {
                       drop(!menu);
                     }}
                   >
-                    <span className="avatar">{data.Name[0].toUpperCase()}</span>
+                    <Avatar data={data} />
                     <span className="username">{data.Name}</span>
                     <ChevronDown size={14} />
                   </button>
                   {menu && (
                     <div className="surface menu">
+                      <button onClick={() => open("设置头像")}>
+                        <UserRound size={16} />
+                        设置头像
+                      </button>
                       <button onClick={() => go(4)}>
                         <Gear size={16} />
                         系统设置

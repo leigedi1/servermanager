@@ -256,6 +256,15 @@ nav button:hover,
   border-radius: 50%;
   font-weight: 700;
 }
+.avatar-preview .avatar {
+  width: 128px;
+  height: 128px;
+  font-size: 48px;
+}
+#avatar-zoom {
+  accent-color: var(--solid);
+  padding: 0;
+}
 .username {
   max-width: 90px;
   overflow: hidden;

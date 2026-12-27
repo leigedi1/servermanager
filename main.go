@@ -59,6 +59,8 @@ func api(w W, r R) {
 		return
 	}
 	switch r.Method + " " + path {
+	case "GET avatar", "POST avatar", "DELETE avatar":
+		avatar(w, r)
 	case "GET state":
 		state(w)
 	case "POST notices":

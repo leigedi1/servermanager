@@ -76,6 +76,7 @@ func initDB(dir string) {
 	check(err)
 	db.SetMaxOpenConns(1)
 	exec(`CREATE TABLE IF NOT EXISTS admin(id INTEGER PRIMARY KEY CHECK(id=1),name TEXT,hash TEXT,otp TEXT);
+ CREATE TABLE IF NOT EXISTS avatar(id INTEGER PRIMARY KEY CHECK(id=1),version TEXT NOT NULL,photo BLOB NOT NULL);
  CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,expires INTEGER);
  CREATE TABLE IF NOT EXISTS logs(ts INTEGER,ip TEXT,ok INTEGER);
  CREATE TABLE IF NOT EXISTS accounts(id TEXT PRIMARY KEY,body TEXT);
@@ -146,7 +147,7 @@ func state(w W) {
 	accounts, servers, domains := list[Account]("accounts"), list[Server]("servers"), list[Domain]("domains")
 	notices := reconcile(accounts, domains, servers)
 	ali := aliConfig()
-	send(w, map[string]any{"Name": name, "OTP": otp != "", "Settings": v, "Logs": logs, "Accounts": accounts, "Servers": servers, "Domains": domains, "Inventory": inventoryStatus.Load(), "DNS": dnsSummary(), "Cloudflare": cfSecret() != "", "CFWrite": cfRevision(), "Aliyun": ali.Secret != "", "AliWrite": ali.Revision, "Notices": notices, "Revision": revision.Load(), "Scripts": list[Script]("scripts")})
+	send(w, map[string]any{"Name": name, "Avatar": avatarVersion(), "OTP": otp != "", "Settings": v, "Logs": logs, "Accounts": accounts, "Servers": servers, "Domains": domains, "Inventory": inventoryStatus.Load(), "DNS": dnsSummary(), "Cloudflare": cfSecret() != "", "CFWrite": cfRevision(), "Aliyun": ali.Secret != "", "AliWrite": ali.Revision, "Notices": notices, "Revision": revision.Load(), "Scripts": list[Script]("scripts")})
 }
 func id(s string) string {
 	if s == "" {

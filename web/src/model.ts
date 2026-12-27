@@ -129,6 +129,7 @@ export type Notice = {
   State: "read" | "unread" | "cleared";
 };
 export type State = {
+  Avatar: string;
   Domains: Domain[];
   Inventory?: {
     Running: boolean;

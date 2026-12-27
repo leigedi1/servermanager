@@ -1,3 +1,4 @@
+import { AvatarEditor } from "./avatar";
 import {
   useState,
   useEffect,
@@ -799,7 +800,9 @@ export function Drawer({ p, panel: { type, id } }: { p: Props; panel: Panel }) {
             <X />
           </button>
         </div>
-        {type === "阿里云连接" ? (
+        {type === "设置头像" ? (
+          <AvatarEditor p={p} />
+        ) : type === "阿里云连接" ? (
           <AliForm p={p} />
         ) : type === "ESA 边缘函数" ? (
           <ESA key={p.data.AliWrite + String(p.data.Aliyun)} p={p} />
