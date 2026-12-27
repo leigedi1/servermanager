@@ -2,7 +2,20 @@ import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { api, type Domain, type Props } from "./model";
 export type Scope = { p: Props; d: Domain };
-export function request({ p, d }: Scope, Action: string, extra: object = {}) {
+export type APIContext = Scope | { p: Props; esa: true; d?: never };
+export function request(
+  { p, d }: APIContext,
+  Action: string,
+  extra: object = {},
+) {
+  if (!d || d.DNSProvider === "aliyun")
+    return api("aliyun/manage", {
+      Domain: d?.ID,
+      Name: d?.Name,
+      Revision: p.data.AliWrite,
+      Action,
+      ...extra,
+    });
   return api("cloudflare/manage", {
     Domain: d.ID,
     Name: d.Name,
@@ -11,7 +24,7 @@ export function request({ p, d }: Scope, Action: string, extra: object = {}) {
     ...extra,
   });
 }
-export function useCloud<T>(scope: Scope, action: string, worker = "") {
+export function useCloud<T>(scope: APIContext, action: string, worker = "") {
   const [data, setData] = useState<T>(),
     [error, report] = useState(""),
     [seq, next] = useState(0);
@@ -32,7 +45,7 @@ export function useCloud<T>(scope: Scope, action: string, worker = "") {
     return () => {
       active = false;
     };
-  }, [seq, action, scope.d.ID, worker]);
+  }, [seq, action, scope.d?.ID, worker]);
   return { data, error, refresh };
 }
 export function CloudStatus({
@@ -53,7 +66,7 @@ export function CloudStatus({
               脚本读取和编辑权限。区域策略里的 Workers 路由只管理访问入口。
             </small>
           )}
-          {error.includes("权限") && (
+          {error.includes("权限") && !error.includes("RAM") && (
             <a
               className="btn"
               href="https://dash.cloudflare.com/profile/api-tokens"
@@ -70,7 +83,7 @@ export function CloudStatus({
       ) : (
         <>
           <RefreshCw className="animate-spin" size={16} />
-          正在读取 Cloudflare…
+          正在读取云端数据…
         </>
       )}
     </div>

@@ -14,6 +14,7 @@ import (
 )
 
 type Domain struct {
+	DNSProvider                                                  string
 	ID, Version, Name, Registrar, End, Currency, RenewURL, Notes string
 	Renewal                                                      *int64 // Hundredths of the selected currency. nil means unknown.
 	AutoRenew                                                    bool
@@ -39,6 +40,11 @@ func normalizeName(s string) (string, error) {
 }
 
 func saveDomain(tx *sql.Tx, d *Domain) error {
+	switch d.DNSProvider {
+	case "", "aliyun", "public":
+	default:
+		return errors.New("请选择解析服务商")
+	}
 	n, err := normalizeName(d.Name)
 	if err != nil {
 		return err
@@ -72,7 +78,7 @@ func saveDomain(tx *sql.Tx, d *Domain) error {
 	if _, err = uuid.Parse(d.ID); err != nil {
 		return errors.New("无效的域名标识")
 	}
-	if _, err = tx.Exec("DELETE FROM dns_cache WHERE domain=? AND name<>?", d.ID, d.Name); err != nil {
+	if _, err = tx.Exec("DELETE FROM dns_cache WHERE domain=? AND (name<>? OR (SELECT coalesce(json_extract(body,'$.DNSProvider'),'') FROM domains WHERE id=?)<>?)", d.ID, d.Name, d.ID, d.DNSProvider); err != nil {
 		return err
 	}
 	d.Version = uuid.NewString()

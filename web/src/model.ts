@@ -86,6 +86,9 @@ export type Config = {
   Password: string;
 };
 export type DNSRecord = {
+  Line?: string;
+  Status?: string;
+  Locked?: boolean;
   ID?: string;
   modified_on?: string;
   Name: string;
@@ -103,6 +106,7 @@ export type DNSInfo = {
   Count: number;
 };
 export type Domain = {
+  DNSProvider?: string;
   ID: string;
   Version: string;
   Name: string;
@@ -126,6 +130,8 @@ export type State = {
   DNS: Record<string, DNSInfo>;
   Cloudflare: boolean;
   CFWrite: string;
+  Aliyun: boolean;
+  AliWrite: string;
   Notices: Notice[];
   Revision: number;
   Name: string;

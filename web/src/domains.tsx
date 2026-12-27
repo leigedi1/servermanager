@@ -29,6 +29,8 @@ import {
   type Props,
 } from "./model";
 import "./domains.css";
+import { AliCard, AliDomainFields } from "./aliyun";
+import { request } from "./cloud-api";
 import { DNSForm, CloudTools, recordTypes, type ToolPage } from "./cloudflare";
 
 const blank: Domain = {
@@ -74,6 +76,7 @@ export function Domains(p: Props) {
   const [query, search] = useState(""),
     [filter, choose] = useState(0);
   const { Domains: domains, DNS, Cloudflare } = p.data;
+  const cfDomain = domains.find((d) => !d.DNSProvider);
   const groups = [
     domains,
     domains.filter((d) => remaining(d) >= 0 && remaining(d) < 30),
@@ -114,10 +117,10 @@ export function Domains(p: Props) {
                 : "连接后自动同步子域名，还可管理路由和发布 Worker 脚本。"}
           </small>
         </div>
-        {Cloudflare && domains.length > 0 && (
+        {Cloudflare && cfDomain && (
           <button
             className="btn primary"
-            onClick={() => p.open("Worker 应用", domains[0].ID)}
+            onClick={() => p.open("Worker 应用", cfDomain.ID)}
           >
             <Code2 />
             Worker 应用
@@ -128,6 +131,7 @@ export function Domains(p: Props) {
           {Cloudflare ? "管理连接" : "连接 Cloudflare"}
         </button>
       </div>
+      <AliCard p={p} />
       <div className="domain-toolbar">
         <div className="domain-filters">
           {["全部域名", "30 天内", "已过期"].map((text, i) => (
@@ -243,7 +247,7 @@ function DomainForm({
       !confirm(
         "从 CloudDeck 删除 " +
           initial.Name +
-          " 和本地解析缓存？Cloudflare 记录不会改变。",
+          " 和本地解析缓存？云端记录不会改变。",
       )
     )
       return;
@@ -284,13 +288,11 @@ function DomainForm({
           spellCheck={false}
         />
       </label>
-      <small>
-        {p.demo
-          ? "演示模式将生成模拟记录。"
-          : p.data.Cloudflare
-            ? "请填写 Cloudflare 中的区域名称。保存后自动同步解析。"
-            : "保存后将通过系统 DNS 查询公开根记录，连接 Cloudflare 后可查看所有子域名。"}
-      </small>
+      {p.demo ? (
+        <small>演示模式将生成模拟记录。</small>
+      ) : (
+        <AliDomainFields p={p} d={d} patch={patch} />
+      )}
       <div className="pair">
         <label className="field">
           注册商
@@ -457,11 +459,44 @@ function RecordList({
   );
   const [limit, more] = useState(50);
   const loading = busy || !info?.Checked;
+  const ali = d.DNSProvider === "aliyun";
   const writable =
-    !!p.data.CFWrite &&
-    info?.Source === "Cloudflare" &&
+    (ali
+      ? !!p.data.AliWrite && info?.Source === "阿里云 DNS"
+      : !d.DNSProvider && !!p.data.CFWrite && info?.Source === "Cloudflare") &&
     !loading &&
     !info.Error;
+  async function toggle(r: DNSRecord) {
+    const enable = r.Status === "disable",
+      verb = enable ? "启用" : "暂停";
+    if (
+      !confirm(
+        "确认在阿里云" +
+          verb +
+          " " +
+          r.Type +
+          " " +
+          r.Name +
+          " → " +
+          r.Content +
+          "？",
+      )
+    )
+      return;
+    wait(true);
+    report("");
+    try {
+      await request({ p, d }, enable ? "dns.enable" : "dns.disable", {
+        Record: r,
+      });
+      p.toast("已" + verb + "解析");
+      await p.refresh();
+    } catch (e) {
+      report((e as Error).message);
+    } finally {
+      wait(false);
+    }
+  }
   return (
     <>
       <div className="flex items-center gap-2 flex-wrap">
@@ -487,7 +522,13 @@ function RecordList({
         {!writable && " · 只读"}
         {info?.Synced ? " · " + new Date(info.Synced).toLocaleString() : ""}
       </small>
-      {!p.demo && !p.data.Cloudflare && (
+      {ali && !p.data.AliWrite && (
+        <button className="cf-hint" onClick={() => p.open("阿里云连接")}>
+          阿里云 DNS · {p.data.Aliyun ? "只读" : "未连接"}
+          <span>管理连接 →</span>
+        </button>
+      )}
+      {!p.demo && !d.DNSProvider && !p.data.Cloudflare && (
         <button className="btn" onClick={() => p.open("Cloudflare")}>
           <Cloud />
           连接 Cloudflare 获取子域名
@@ -543,7 +584,17 @@ function RecordList({
               >
                 <Copy />
               </button>
+              {ali &&
+                writable &&
+                !r.Locked &&
+                r.ID &&
+                ["enable", "disable"].includes(r.Status || "") && (
+                  <button className="btn" onClick={() => toggle(r)}>
+                    {r.Status === "disable" ? "启用" : "暂停"}
+                  </button>
+                )}
               {writable &&
+                !r.Locked &&
                 r.ID &&
                 r.modified_on &&
                 recordTypes.includes(r.Type) && (
@@ -562,10 +613,24 @@ function RecordList({
                 <span>TTL {r.TTL === 1 ? "自动" : r.TTL + " 秒"}</span>
               )}
               {r.Priority != null && <span>优先级 {r.Priority}</span>}
-              {info?.Source !== "公开 DNS" && (
-                <span className={r.Proxied ? "orange" : ""}>
-                  {r.Proxied ? "已代理" : "仅 DNS"}
-                </span>
+              {ali ? (
+                <>
+                  <span>{r.Line === "default" ? "默认线路" : r.Line}</span>
+                  <span className={r.Status === "enable" ? "mint" : "orange"}>
+                    {r.Status === "enable"
+                      ? "已启用"
+                      : r.Status === "disable"
+                        ? "已暂停"
+                        : "未知状态"}
+                  </span>
+                  {r.Locked && <span>已锁定</span>}
+                </>
+              ) : (
+                info?.Source !== "公开 DNS" && (
+                  <span className={r.Proxied ? "orange" : ""}>
+                    {r.Proxied ? "已代理" : "仅 DNS"}
+                  </span>
+                )
               )}
             </small>
           </div>
@@ -598,7 +663,11 @@ export function DomainDrawer({
   const [edit, toggle] = useState(!id);
   const domain = p.data.Domains.find((d) => d.ID === id);
   if (id && !domain) return <small>域名已移除</small>;
-  const d = domain || blank;
+  const d =
+    domain ||
+    (p.data.Aliyun && !p.data.Cloudflare
+      ? { ...blank, DNSProvider: "aliyun" }
+      : blank);
   if (edit) return <DomainForm p={p} initial={d} back={() => toggle(false)} />;
   return (
     <DomainTools
@@ -606,7 +675,13 @@ export function DomainDrawer({
       p={p}
       d={d}
       change={() => toggle(true)}
-      key={d.Name + p.data.CFWrite + p.data.Cloudflare}
+      key={
+        d.Name +
+        d.DNSProvider +
+        (d.DNSProvider === "aliyun"
+          ? p.data.AliWrite + p.data.Aliyun
+          : p.data.CFWrite + p.data.Cloudflare)
+      }
     />
   );
 }
@@ -669,7 +744,7 @@ function DomainTools({
               value={d.ID}
               onChange={(e) => p.open("Worker 应用", e.target.value)}
             >
-              {p.data.Domains.map((x) => (
+              {p.data.Domains.filter((x) => !x.DNSProvider).map((x) => (
                 <option key={x.ID} value={x.ID}>
                   {x.Name}
                 </option>
@@ -710,7 +785,7 @@ function DomainTools({
           {d.Notes && <small className="whitespace-pre-line">{d.Notes}</small>}
         </div>
       )}
-      {!detail && p.data.Cloudflare && (
+      {!detail && !d.DNSProvider && p.data.Cloudflare && (
         <>
           {!workers && (
             <div className="cf-tabs">

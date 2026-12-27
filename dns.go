@@ -17,6 +17,9 @@ import (
 )
 
 type DNSRecord struct {
+	Line                string `json:",omitempty"`
+	Status              string `json:",omitempty"`
+	Locked              bool   `json:",omitempty"`
 	ID                  string
 	Modified            string `json:"modified_on,omitempty"`
 	Name, Type, Content string
@@ -224,7 +227,7 @@ func configureCF(w W, r R) {
 		_, err = tx.Exec("INSERT INTO cf_write VALUES(1,?)", b64.EncodeToString(random(16)))
 		check(err)
 	}
-	_, err = tx.Exec("DELETE FROM dns_cache")
+	_, err = tx.Exec("DELETE FROM dns_cache WHERE domain IN (SELECT id FROM domains WHERE coalesce(json_extract(body,'$.DNSProvider'),'')='')")
 	check(err)
 	check(tx.Commit())
 	changed()
@@ -314,6 +317,7 @@ func syncDomains() {
 func syncDomain(d Domain) {
 	generation := dnsGeneration.Load()
 	secret := cfSecret()
+	ali := aliConfig()
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 	var rows []DNSRecord
@@ -323,7 +327,14 @@ func syncDomain(d Domain) {
 	case demo:
 		source = "演示"
 		rows = []DNSRecord{{Name: d.Name, Type: "A", Content: "203.0.113.10", Proxied: true, TTL: 1}, {Name: "www." + d.Name, Type: "CNAME", Content: d.Name, Proxied: true, TTL: 1}, {Name: "api." + d.Name, Type: "AAAA", Content: "2001:db8::2", TTL: 300}}
-	case secret != "":
+	case d.DNSProvider == "aliyun":
+		source = "阿里云 DNS"
+		if ali.Secret == "" {
+			err = errors.New("请先连接阿里云 DNS")
+		} else {
+			rows, err = ali.keys().records(ctx, d.Name)
+		}
+	case d.DNSProvider == "" && secret != "":
 		source = "Cloudflare"
 		rows, err = cfRecords(ctx, openSecret(secret, "cloudflare"), d.Name)
 	default:
@@ -341,7 +352,7 @@ func syncDomain(d Domain) {
 	writeLock.Lock()
 	defer writeLock.Unlock()
 	var name string
-	if generation != dnsGeneration.Load() || secret != cfSecret() || db.QueryRow("SELECT name FROM domains WHERE id=?", d.ID).Scan(&name) != nil || name != d.Name {
+	if generation != dnsGeneration.Load() || (d.DNSProvider == "" && secret != cfSecret()) || (d.DNSProvider == "aliyun" && ali != aliConfig()) || db.QueryRow("SELECT name FROM domains WHERE id=? AND coalesce(json_extract(body,'$.DNSProvider'),'')=?", d.ID, d.DNSProvider).Scan(&name) != nil || name != d.Name {
 		return
 	}
 	now := time.Now().UnixMilli()

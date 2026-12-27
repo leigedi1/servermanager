@@ -142,7 +142,7 @@ func manageCF(w W, r R) {
 	}
 	secret := cfSecret()
 	var name string
-	if secret == "" || db.QueryRow("SELECT name FROM domains WHERE id=?", q.Domain).Scan(&name) != nil || name != q.Name {
+	if secret == "" || db.QueryRow("SELECT name FROM domains WHERE id=? AND coalesce(json_extract(body,'$.DNSProvider'),'')=''", q.Domain).Scan(&name) != nil || name != q.Name {
 		fail(w, "请刷新域名并检查 Cloudflare 连接")
 		return
 	}

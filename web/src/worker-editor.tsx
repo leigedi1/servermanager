@@ -10,7 +10,12 @@ import {
   Upload,
 } from "lucide-react";
 import { saveFile } from "./model";
-import { CloudStatus, request, useCloud, type Scope } from "./cloud-api";
+import {
+  CloudStatus,
+  request,
+  useCloud,
+  type APIContext as Scope,
+} from "./cloud-api";
 
 type Source = {
   File: string;
@@ -77,11 +82,11 @@ export function WorkerEditor({ worker, ...scope }: Scope & { worker: string }) {
           {worker} 已提交发布
         </b>
         <span>
-          新版本 {published.slice(0, 8)} · 上一版 {data.Version.slice(0, 8)}
+          新版本 {published} · 上一版 {data.Version}
         </span>
         <small>
-          Cloudflare
-          正在分发新代码。重新打开后，可在“历史版本”中载入上一版入口文件。
+          {scope.d ? "Cloudflare" : "阿里云 ESA"}{" "}
+          已接收发布请求。请重新读取确认生效版本，需要恢复时可在历史版本中载入旧代码。
         </small>
         <button
           className="btn"
@@ -104,7 +109,9 @@ function Editor({
   published,
   ...scope
 }: Scope & { source: Source; worker: string; published: (v: string) => void }) {
-  const writable = !!scope.p.data.CFWrite;
+  const esa = !scope.d;
+  const writable = esa ? !!scope.p.data.AliWrite : !!scope.p.data.CFWrite;
+  const short = (v: string) => (esa ? v : v.slice(0, 8));
   const [code, set] = useState(source.Code),
     [error, report] = useState(""),
     [busy, wait] = useState(""),
@@ -176,7 +183,7 @@ function Editor({
         )
       )
         return;
-      draft(old.Code, "历史版本 " + old.Version.slice(0, 8));
+      draft(old.Code, "历史版本 " + short(old.Version));
     } catch (e) {
       report((e as Error).message);
     } finally {
@@ -208,13 +215,14 @@ function Editor({
       !confirm(
         "将 " +
           source.File +
-          " 发布到 Worker「" +
+          (esa ? " 发布到 ESA 生产函数「" : " 发布到 Worker「") +
           worker +
           "」？\n\n" +
           size(source.Code) +
           " → " +
           size(code) +
-          "\n所有使用这个 Worker 的域名和路由都会生效。请确认代码来源可信。",
+          (esa ? "\n将覆盖共享测试代码槽，生成新版本并发布到生产环境。" : "") +
+          "\n关联域名和路由均会生效。请确认代码来源可信。",
       )
     )
       return;
@@ -248,7 +256,7 @@ function Editor({
         <span className="flex-1 min-w-0">
           <b>{worker}</b>
           <small className="block mt-1">
-            {source.File} · 线上 {source.Version.slice(0, 8)}
+            {source.File} · 线上 {short(source.Version)}
           </small>
         </span>
         <button
@@ -256,9 +264,7 @@ function Editor({
           onClick={() =>
             saveFile(
               new Blob([code], { type: "text/javascript" }),
-              worker +
-                (dirty ? "-draft" : "-" + source.Version.slice(0, 8)) +
-                ".js",
+              worker + (dirty ? "-draft" : "-" + short(source.Version)) + ".js",
             )
           }
         >
@@ -352,8 +358,9 @@ function Editor({
               历史版本 · 恢复入口代码
             </summary>
             <small className="block mt-2">
-              仅恢复旧版 JS
-              到草稿，发布后才生效。其他文件、变量和绑定沿用当前设置。
+              {esa
+                ? "载入可用版本的 JS，包括未上线版本。发布时使用生产环境配置。"
+                : "仅恢复旧版 JS 到草稿，发布后才生效。其他文件、变量和绑定沿用当前设置。"}
             </small>
             {source.History.length > 1 ? (
               <div className="cf-line mt-3">
@@ -362,11 +369,10 @@ function Editor({
                   value={history}
                   onChange={(e) => choose(e.target.value)}
                 >
-                  <option value="">选择曾经上线的版本</option>
+                  <option value="">选择历史版本</option>
                   {source.History.slice(1).map((v) => (
                     <option value={v.Version} key={v.Version}>
-                      {new Date(v.Time).toLocaleString()} ·{" "}
-                      {v.Version.slice(0, 8)}
+                      {new Date(v.Time).toLocaleString()} · {short(v.Version)}
                     </option>
                   ))}
                 </select>
@@ -402,7 +408,7 @@ function Editor({
         </div>
         <textarea
           ref={editor}
-          aria-label="Worker 入口代码"
+          aria-label={esa ? "ESA 入口代码" : "Worker 入口代码"}
           readOnly={!writable}
           spellCheck={false}
           autoCapitalize="none"
@@ -426,10 +432,12 @@ function Editor({
       {writable && (
         <div className="cf-footer cf-line">
           <small className="min-w-0 flex-1">
-            {source.Files > 1
-              ? "保留其他 " + (source.Files - 1) + " 个文件与设置。"
-              : "保留环境变量和绑定。"}
-            影响此 Worker 的所有路由。
+            {esa
+              ? "提交后会生成一个新版本，发布到生产环境。"
+              : source.Files > 1
+                ? "保留其他 " + (source.Files - 1) + " 个文件与设置。"
+                : "保留环境变量和绑定。"}
+            影响全部关联路由。
           </small>
           <button
             className="btn primary"

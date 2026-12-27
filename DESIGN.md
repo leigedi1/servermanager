@@ -26,11 +26,14 @@ Vite 完成动态导入和资源路径解析后，web/compress.mjs 为 JS 和 CS
 |domains|id 主键，规范化域名唯一，body 含资料和并发编辑版本号|
 |dns_cache|domain 外键级联删除，来源、时间、数量、错误摘要和加密的解析记录|
 |cf_config|id=1，secret 加密 Cloudflare 令牌|
+|ali_config|id=1，secret 加密 RAM 凭据，revision 非空时允许编辑|
 |cf_write|仅开启编辑时存在，id 关联 cf_config，revision 在连接更新时更换|
 |notices|id 为当前事件的 UUID，body 含资源、触发条件和已读或清除状态|
 |settings|id=1，body（加密通知配置、汇率）|
 
 ## 通信与信任边界
+
+POST /api/aliyun 配置连接或断开。POST /api/aliyun/manage 按固定动作访问域名、云解析和 ESA。仅后端签发 ACS3 请求，OSS 临时上传凭据仅用于经校验的 HTTPS 存储地址。域名的 DNSProvider 为空时保留旧版 Cloudflare 或公开解析行为，aliyun 和 public 分别固定至阿里云与公开解析。切换时清除该域名的缓存。写入前比对服务商、连接版本及实时记录或生产版本。
 
 域名和通知沿用登录、同源和会话校验。POST /api/domain 保存或删除本地资料，POST /api/cloudflare 管理令牌与编辑开关。GET /api/dns?id=… 读取缓存，POST 到同一路径触发异步更新。POST /api/notices 按事件 ID 批量设置状态。已有 SSE 流通过 revision 事件告知其他设备刷新快照，指标仍按原有协议发送。
 

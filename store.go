@@ -85,6 +85,7 @@ func initDB(dir string) {
  CREATE TABLE IF NOT EXISTS domains(id TEXT PRIMARY KEY,name TEXT UNIQUE NOT NULL,body TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS notices(id TEXT PRIMARY KEY,body TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS cf_config(id INTEGER PRIMARY KEY CHECK(id=1),secret TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS ali_config(id INTEGER PRIMARY KEY CHECK(id=1),secret TEXT NOT NULL,revision TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS cf_write(id INTEGER PRIMARY KEY REFERENCES cf_config(id) ON DELETE CASCADE,revision TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS dns_cache(domain TEXT PRIMARY KEY REFERENCES domains(id) ON DELETE CASCADE,name TEXT NOT NULL,source TEXT DEFAULT '',checked INTEGER DEFAULT 0,synced INTEGER DEFAULT 0,count INTEGER DEFAULT 0,error TEXT DEFAULT '',records TEXT DEFAULT '');
  CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY,body TEXT);`)
@@ -144,7 +145,8 @@ func state(w W) {
 	rows.Close()
 	accounts, servers, domains := list[Account]("accounts"), list[Server]("servers"), list[Domain]("domains")
 	notices := reconcile(accounts, domains, servers)
-	send(w, map[string]any{"Name": name, "OTP": otp != "", "Settings": v, "Logs": logs, "Accounts": accounts, "Servers": servers, "Domains": domains, "DNS": dnsSummary(), "Cloudflare": cfSecret() != "", "CFWrite": cfRevision(), "Notices": notices, "Revision": revision.Load(), "Scripts": list[Script]("scripts")})
+	ali := aliConfig()
+	send(w, map[string]any{"Name": name, "OTP": otp != "", "Settings": v, "Logs": logs, "Accounts": accounts, "Servers": servers, "Domains": domains, "DNS": dnsSummary(), "Cloudflare": cfSecret() != "", "CFWrite": cfRevision(), "Aliyun": ali.Secret != "", "AliWrite": ali.Revision, "Notices": notices, "Revision": revision.Load(), "Scripts": list[Script]("scripts")})
 }
 func id(s string) string {
 	if s == "" {

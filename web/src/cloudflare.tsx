@@ -66,12 +66,15 @@ function ChangeForm({
   const [busy, wait] = useState(false),
     [error, report] = useState("");
   const title = kind === "dns" ? "解析记录" : " Worker 路由";
+  const provider = scope.d.DNSProvider === "aliyun" ? "阿里云" : "Cloudflare";
   async function submit(del = false) {
     if (busy) return;
     const verb = del ? "删除" : hasID ? "更新" : "创建";
     if (
       !confirm(
-        "确认在 Cloudflare " +
+        "确认在 " +
+          provider +
+          " " +
           verb +
           title +
           "？\n\n" +
@@ -142,7 +145,7 @@ function ChangeForm({
           </button>
           <button className="btn primary" disabled={!dirty}>
             <Save />
-            {busy ? "提交中…" : "保存到 Cloudflare"}
+            {busy ? "提交中…" : "保存到 " + provider}
           </button>
         </div>
       </fieldset>
@@ -163,24 +166,33 @@ function summarize(r: DNSRecord) {
     "→",
     r.Content,
     r.Type === "MX" ? "优先级 " + r.Priority : "",
-    r.Proxied ? "已代理" : proxied.includes(r.Type) ? "仅 DNS" : "",
+    r.Line
+      ? "线路 " + (r.Line === "default" ? "默认" : r.Line)
+      : r.Proxied
+        ? "已代理"
+        : proxied.includes(r.Type)
+          ? "仅 DNS"
+          : "",
     "TTL " + (r.TTL === 1 ? "自动" : r.TTL + " 秒"),
   ]
     .filter(Boolean)
     .join("  ");
 }
 export function DNSForm({
-  initial = newRecord,
+  initial: previous,
   back,
   done,
   ...scope
 }: Scope & { initial?: DNSRecord; back: () => void; done: () => void }) {
   const root = scope.d.Name;
+  const ali = scope.d.DNSProvider === "aliyun";
+  const empty = ali ? { ...newRecord, TTL: 600, Line: "default" } : newRecord;
+  const initial = previous || empty;
   const [r, set] = useState(initial);
   const patch = (v: Partial<DNSRecord>) => set((x) => ({ ...x, ...v }));
   const t = r.Type,
     address = t === "A" || t === "AAAA",
-    canProxy = proxied.includes(t);
+    canProxy = !ali && proxied.includes(t);
   const input = r.Name.trim().toLowerCase().replace(/\.$/, "");
   const Name =
     input === "@" || input === root
@@ -223,7 +235,7 @@ export function DNSForm({
             disabled={!!r.ID}
             onChange={(e) =>
               set({
-                ...newRecord,
+                ...empty,
                 Name: r.Name,
                 Type: e.target.value,
                 Priority: e.target.value === "MX" ? 10 : undefined,
@@ -291,7 +303,17 @@ export function DNSForm({
             onChange={(e) => patch({ TTL: Number(e.target.value) })}
           >
             {Array.from(
-              new Set([1, 60, 120, 300, 600, 1800, 3600, 86400, r.TTL]),
+              new Set([
+                ...(ali ? [] : [1]),
+                60,
+                120,
+                300,
+                600,
+                1800,
+                3600,
+                86400,
+                r.TTL,
+              ]),
             ).map((x) => (
               <option key={x} value={x}>
                 {x === 1 ? "自动" : x + " 秒"}
@@ -305,8 +327,8 @@ export function DNSForm({
             <input
               type="number"
               required
-              min={0}
-              max={65535}
+              min={ali ? 1 : 0}
+              max={ali ? 50 : 65535}
               value={r.Priority ?? ""}
               onChange={(e) =>
                 patch({

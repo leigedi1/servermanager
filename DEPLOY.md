@@ -141,6 +141,8 @@ sudo journalctl -u clouddeck -f
 
 ## 6. 数据、备份和恢复
 
+使用阿里云时，服务器需校准系统时间，允许通过 HTTPS 访问 alidns.aliyuncs.com、domain.aliyuncs.com 和 esa.cn-hangzhou.aliyuncs.com，发布函数还需访问 ESA 返回的阿里云 OSS 上传地址。导出的 JSON 不含 RAM 凭据和函数代码。迁移后在「域名管理」重新连接阿里云。
+
 | 文件 | 用途 |
 |---|---|
 | `/usr/local/bin/clouddeck` | 单文件程序 |

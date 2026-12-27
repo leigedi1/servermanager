@@ -42,6 +42,7 @@ import {
   type Panel,
 } from "./model";
 import { DomainDrawer, CloudflareForm } from "./domains";
+import { AliForm, ESA } from "./aliyun";
 import { NoticeCenter } from "./notices";
 import { Credit, Status, Usage } from "./ui";
 const Console = lazy(() => import("./terminal"));
@@ -746,7 +747,8 @@ export function Drawer({ p, panel: { type, id } }: { p: Props; panel: Panel }) {
         className={
           type === "终端"
             ? "wide"
-            : (type === "域名" || type === "Worker 应用") && id
+            : type === "ESA 边缘函数" ||
+                ((type === "域名" || type === "Worker 应用") && id)
               ? "cf-panel"
               : ""
         }
@@ -797,7 +799,11 @@ export function Drawer({ p, panel: { type, id } }: { p: Props; panel: Panel }) {
             <X />
           </button>
         </div>
-        {type === "Cloudflare" ? (
+        {type === "阿里云连接" ? (
+          <AliForm p={p} />
+        ) : type === "ESA 边缘函数" ? (
+          <ESA key={p.data.AliWrite + String(p.data.Aliyun)} p={p} />
+        ) : type === "Cloudflare" ? (
           <CloudflareForm p={p} />
         ) : type === "域名" || type === "Worker 应用" ? (
           <DomainDrawer p={p} id={id} workers={type === "Worker 应用"} />

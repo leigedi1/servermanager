@@ -69,6 +69,8 @@ func api(w W, r R) {
 		configureCF(w, r)
 	case "POST cloudflare/manage":
 		manageCF(w, r)
+	case "POST aliyun", "POST aliyun/manage":
+		aliyunAPI(w, r, path)
 	case "GET dns", "POST dns":
 		dnsAPI(w, r)
 	case "GET events":
