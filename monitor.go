@@ -14,6 +14,8 @@ import (
 )
 
 type Metric struct {
+	Failures                               int
+	retryWait                              bool
 	Status                                 string
 	ICMP                                   bool
 	Ping, CPU, Mem, Disk, Up, Down, Uptime int
@@ -54,6 +56,16 @@ func (f *feed) record(id string, m Metric, at int64) {
 	if s == nil {
 		s = &series{}
 		f.tracks[id] = s
+	}
+	// Only a completed probe can advance the streak. An SSH backoff tick
+	// repeats the previous result and must not count as another failure.
+	if m.Status != "在线" {
+		m.Failures = s.latest.Failures
+		if !m.retryWait {
+			m.Failures++
+		}
+	} else {
+		m.Failures = 0
 	}
 	s.at, s.latest = at, m
 	if m.Status != "在线" {
@@ -127,23 +139,25 @@ func measure(s Server, prev sample) (Metric, sample) {
 		start := time.Now()
 		conn, err := net.DialTimeout("tcp", address(s), 2*time.Second)
 		if err != nil {
-			if c != nil {
-				c.Close()
+			if c == nil {
+				return Metric{Status: "离线"}, sample{}
 			}
-			return Metric{Status: "离线"}, sample{}
-		}
-		m.Ping = max(1, int(time.Since(start).Milliseconds()))
-		ip := conn.RemoteAddr().(*net.TCPAddr).IP
-		conn.Close()
-		if c == nil {
-			if ms := pingIPv4(ip); ms > 0 {
-				m.Ping = ms
-				m.ICMP = true
+			// A working SSH session is stronger evidence than a failed new connection.
+		} else {
+			m.Ping = max(1, int(time.Since(start).Milliseconds()))
+			ip := conn.RemoteAddr().(*net.TCPAddr).IP
+			conn.Close()
+			if c == nil {
+				if ms := pingIPv4(ip); ms > 0 {
+					m.Ping = ms
+					m.ICMP = true
+				}
 			}
 		}
 	}
 	if c == nil {
 		if time.Now().Before(prev.retry) {
+			m.retryWait = true
 			return m, prev
 		}
 		c, e = connect(s, nil)

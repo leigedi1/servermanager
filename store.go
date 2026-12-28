@@ -34,6 +34,7 @@ type Server struct {
 	Port                                                                                int
 }
 type Settings struct {
+	FailureLimit                               int
 	CNY, EUR, JPY                              float64
 	Channel, URL, Target, SMTP, User, Password string
 }
@@ -98,6 +99,9 @@ func settings() (v Settings) {
 	var s string
 	check(db.QueryRow("SELECT body FROM settings").Scan(&s))
 	check(json.Unmarshal([]byte(openSecret(s, "settings")), &v))
+	if v.FailureLimit == 0 {
+		v.FailureLimit = 3
+	}
 	return
 }
 func list[T any](table string) []T {
@@ -145,7 +149,7 @@ func state(w W) {
 	}
 	rows.Close()
 	accounts, servers, domains := list[Account]("accounts"), list[Server]("servers"), list[Domain]("domains")
-	notices := reconcile(accounts, domains, servers)
+	notices := reconcile(accounts, domains, servers, v.FailureLimit)
 	ali := aliConfig()
 	send(w, map[string]any{"Name": name, "Avatar": avatarVersion(), "OTP": otp != "", "Settings": v, "Logs": logs, "Accounts": accounts, "Servers": servers, "Domains": domains, "Inventory": inventoryStatus.Load(), "DNS": dnsSummary(), "Cloudflare": cfSecret() != "", "CFWrite": cfRevision(), "Aliyun": ali.Secret != "", "AliWrite": ali.Revision, "Notices": notices, "Revision": revision.Load(), "Scripts": list[Script]("scripts")})
 }
@@ -337,6 +341,13 @@ func mutate(w W, r R, path string) {
 		case "settings":
 			v := a.Settings
 			prev := settings()
+			if v.FailureLimit == 0 {
+				v.FailureLimit = prev.FailureLimit
+			}
+			if v.FailureLimit < 1 || v.FailureLimit > 10 {
+				fail(w, "连续失败次数应为 1 至 10 次")
+				return
+			}
 			if v.Channel == "PushPlus" {
 				v.URL = strings.TrimSpace(v.URL)
 			}

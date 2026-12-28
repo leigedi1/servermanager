@@ -164,8 +164,8 @@ func pendingAlerts(v Settings, notices []Notice, accounts []Account, domains []D
 		add("domain:"+d.ID, fmt.Sprintf("【域名续费】%s · %s · %s 到期", d.Name, label, d.End))
 	}
 	for _, s := range servers {
-		if m, ok := ms[s.ID]; ok && m.Status != "在线" {
-			add("server:"+s.ID, "【主机异常】"+s.Name+" · "+m.Status)
+		if m, ok := ms[s.ID]; ok && m.Status != "在线" && m.Failures >= v.FailureLimit && !m.retryWait {
+			add("server:"+s.ID, fmt.Sprintf("【监测异常】%s · 从管理器连续检测失败 %d 次 · 最近状态：%s，请检查网络或 SSH", s.Name, m.Failures, m.Status))
 		}
 	}
 	if len(ids) == 0 {

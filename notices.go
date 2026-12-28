@@ -59,11 +59,11 @@ func syncNotices(ms map[string]Metric) {
 	writeLock.Lock()
 	defer writeLock.Unlock()
 	accounts, domains, servers := list[Account]("accounts"), list[Domain]("domains"), list[Server]("servers")
-	notices := reconcile(accounts, domains, servers)
+	v := settings()
+	notices := reconcile(accounts, domains, servers, v.FailureLimit)
 	if demo || len(notices) == 0 {
 		return
 	}
-	v := settings()
 	if msg := pendingAlerts(v, notices, accounts, domains, servers, ms, time.Now()); msg != "" {
 		go func() {
 			if !deliver(v, msg) {
@@ -74,7 +74,7 @@ func syncNotices(ms map[string]Metric) {
 }
 
 // Caller holds writeLock. No writes on an ordinary monitoring tick.
-func reconcile(accounts []Account, domains []Domain, servers []Server) []Notice {
+func reconcile(accounts []Account, domains []Domain, servers []Server, limit int) []Notice {
 	now := time.Now()
 	current := list[Notice]("notices")
 	old := map[string]Notice{}
@@ -108,12 +108,20 @@ func reconcile(accounts []Account, domains []Domain, servers []Server) []Notice 
 	live.RLock()
 	for _, s := range servers {
 		t := live.tracks[s.ID]
-		if t == nil {
-			// Wait for the first sample after restarting before resolving an outage.
+		if t == nil || (t.latest.Status != "在线" && t.latest.Failures < limit) {
+			// Keep an existing incident during restart or reconfirmation, without
+			// creating an incident for an unconfirmed failure.
 			if n, ok := old["server:"+s.ID]; ok {
 				track("server", s.ID, n.Condition)
 			}
 		} else if t.latest.Status != "在线" {
+			// Changing failure reasons during one outage must not reset acknowledgement.
+			key := "server:" + s.ID
+			if n, ok := old[key]; ok && n.Condition != "采样延迟" && n.Condition != t.latest.Status {
+				n.Condition = t.latest.Status
+				old[key] = n
+				updates = append(updates, n)
+			}
 			track("server", s.ID, t.latest.Status)
 		} else if now.UnixMilli()-t.at > 16000 {
 			track("server", s.ID, "采样延迟")
@@ -131,7 +139,7 @@ func reconcile(accounts []Account, domains []Domain, servers []Server) []Notice 
 		check(err)
 	}
 	for _, n := range updates {
-		_, err = tx.Exec("INSERT INTO notices VALUES(?,?)", n.ID, encode(n))
+		_, err = tx.Exec("INSERT INTO notices VALUES(?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body", n.ID, encode(n))
 		check(err)
 	}
 	check(tx.Commit())

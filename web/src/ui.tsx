@@ -204,7 +204,10 @@ function Overview({
         {
           label: "异常告警",
           value: d.Servers.filter(
-            (s) => m[s.ID] && (m[s.ID].Status !== "在线" || m[s.ID].Stale),
+            (s) =>
+              m[s.ID] &&
+              !m[s.ID].Verifying &&
+              (m[s.ID].Status !== "在线" || m[s.ID].Stale),
           ).length,
           suffix: "台服务器",
           color: "red",
@@ -261,7 +264,7 @@ export function Status({ value }: { value?: string }) {
     <span
       className={
         "status " +
-        (!value || value === "采样延迟"
+        (!value || value === "采样延迟" || value === "复核中"
           ? "muted"
           : value === "在线"
             ? "mint"
@@ -320,7 +323,9 @@ const Row = memo(function Row({
         <MapPin size={14} />
         <span className="truncate">{s.Region || "—"}</span>
       </div>
-      <Status value={m?.Stale ? "采样延迟" : m?.Status} />
+      <Status
+        value={m?.Verifying ? "复核中" : m?.Stale ? "采样延迟" : m?.Status}
+      />
       <div className="ping" title={m?.ICMP ? "ICMP Ping" : "TCP 握手延迟"}>
         {m?.Ping ? m.Ping + " ms" : "—"}
       </div>
@@ -627,7 +632,10 @@ export function Dashboard({
     const list = entries.filter(({ s, a, text }) => {
       if (provider && (a?.Provider || "独立 VPS") !== provider) return false;
       const m = metrics[s.ID];
-      if (status === "异常" && (!m || (m.Status === "在线" && !m.Stale)))
+      if (
+        status === "异常" &&
+        (!m || m.Verifying || (m.Status === "在线" && !m.Stale))
+      )
         return false;
       if (status === "在线" && (m?.Status !== "在线" || m.Stale)) return false;
       if (

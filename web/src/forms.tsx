@@ -399,7 +399,14 @@ function Detail({ p, s }: { p: Props; s: Server }) {
     <div className="stack detail">
       <div className="flex justify-between">
         <h2>{s.Name}</h2>
-        <Status value={m?.Stale ? "采样延迟" : m?.Status} />
+        <Status
+          value={m?.Verifying ? "复核中" : m?.Stale ? "采样延迟" : m?.Status}
+        />
+        {m?.Verifying && (
+          <small>
+            {m.Status} · 已失败 {m.Failures}/{p.data.Settings.FailureLimit} 次
+          </small>
+        )}
       </div>
       <small>
         {[s.Region, s.Spec, m?.At ? "采样 " + timeLabel(m.At) : ""]

@@ -239,7 +239,14 @@ function App() {
   }, [menu]);
   const p: Props = {
     data: data!,
-    metrics,
+    metrics: Object.fromEntries(
+      Object.entries(metrics).map(([id, m]) => [
+        id,
+        m.Status !== "在线" && m.Failures < (data?.Settings.FailureLimit ?? 3)
+          ? { ...m, Verifying: true }
+          : m,
+      ]),
+    ),
     demo: !!info?.Demo,
     refresh,
     open,

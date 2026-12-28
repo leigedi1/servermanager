@@ -343,6 +343,19 @@ export default function Settings(p: Props) {
         </div>
         {field("JPY", "日元 JPY（填 0 则单独显示）", "number")}
         <Select
+          label="服务器告警阈值"
+          value={String(config.FailureLimit)}
+          options={Array.from({ length: 10 }, (_, i) => [
+            String(i + 1),
+            "连续检测失败 " + (i + 1) + " 次",
+          ])}
+          change={(v) => set({ ...config, FailureLimit: Number(v) })}
+        />
+        <small>
+          每台服务器单独计数。Ping 超时会再检查连接，成功一次即清零。等待 SSH
+          重试期间不计数。
+        </small>
+        <Select
           label="账户与域名到期、余额不足及离线通知"
           value={config.Channel}
           options={[

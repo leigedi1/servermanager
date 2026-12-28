@@ -63,6 +63,8 @@ export type Metric = {
   At: number;
   Samples: Point[];
   Stale?: boolean;
+  Failures: number;
+  Verifying?: boolean;
   Status: string;
   ICMP: boolean;
   CPU: number;
@@ -81,6 +83,7 @@ export type Script = {
   Quick?: boolean;
 };
 export type Config = {
+  FailureLimit: number;
   CNY: number;
   EUR: number;
   JPY: number;
