@@ -266,6 +266,9 @@ export function ScriptForm({ p, id }: FormProps) {
   const ids = (s.Targets || []).filter((i) =>
     p.data.Servers.some((v) => v.ID === i),
   );
+  const shared = isQuota(s.Command)
+    ? (s.Shared || []).filter((i) => ids.includes(i))
+    : [];
   async function convert(text: string, name = s.Name) {
     report("");
     wait(true);
@@ -319,7 +322,13 @@ export function ScriptForm({ p, id }: FormProps) {
       await api(del ? "delete" : "save", {
         Kind: "scripts",
         ID: id,
-        Script: { ...s, Targets: ids, Quick: !!ids.length && !!s.Quick },
+        Script: {
+          ...s,
+          Targets: ids,
+          Shared: shared,
+          SharedGiB: shared.length ? (s.SharedGiB ?? 200) : 0,
+          Quick: !!ids.length && !!s.Quick,
+        },
       });
       await p.refresh();
       p.open("");
@@ -409,11 +418,53 @@ export function ScriptForm({ p, id }: FormProps) {
       )}
       {isQuota(s.Command) && (
         <small>
-          仅读取已安装 vpn-quota-ctl 的节点，需支持免密
-          sudo。不会更改上限或重置计数。
+          独立节点使用 vpn-quota-ctl，需要免密
+          sudo。共享节点使用主网卡出站统计。查询不会修改网络限制。
         </small>
       )}
       <Targets p={p} ids={ids} change={(Targets) => set({ ...s, Targets })} />
+      {isQuota(s.Command) && ids.length >= 2 && (
+        <div className="job-targets stack">
+          <b>共用月度额度（可选）</b>
+          <small>
+            选中的节点共用一份额度，其他目标继续独立查询。每月 1 日 00:00 UTC
+            重新计量。
+          </small>
+          {ids.map((i) => (
+            <label className="job-line" key={i}>
+              <input
+                type="checkbox"
+                checked={shared.includes(i)}
+                onChange={(e) =>
+                  set({
+                    ...s,
+                    Shared: e.target.checked
+                      ? [...shared, i]
+                      : shared.filter((x) => x !== i),
+                    SharedGiB: s.SharedGiB || 200,
+                  })
+                }
+              />
+              {p.data.Servers.find((v) => v.ID === i)?.Name}
+            </label>
+          ))}
+          {!!shared.length && (
+            <label className="field">
+              共享上限（GiB）
+              <input
+                type="number"
+                min={1}
+                max={1000000}
+                value={s.SharedGiB || ""}
+                onChange={(e) =>
+                  set({ ...s, SharedGiB: Number(e.target.value) })
+                }
+              />
+            </label>
+          )}
+          {shared.length === 1 && <small>请至少选择两台共享节点。</small>}
+        </div>
+      )}
       {ids.length ? (
         <label className="job-line">
           <input
@@ -452,6 +503,84 @@ export function ScriptForm({ p, id }: FormProps) {
   );
 }
 
+function SharedTraffic({ p, s }: { p: Props; s: Script }) {
+  const ids = s.Shared || [],
+    limit = s.SharedGiB || 200;
+  const rows = ids.map((id) => {
+    const m = p.metrics[id];
+    const fresh =
+      m?.Status === "在线" && !m.Stale && Math.abs(Date.now() - m.At) < 30000;
+    return {
+      id,
+      name: p.data.Servers.find((v) => v.ID === id)?.Name || "节点已删除",
+      data: fresh ? m.Egress : undefined,
+    };
+  });
+  const month = rows[0]?.data?.Month;
+  const ready = !!month && rows.every((r) => r.data?.Month === month);
+  const used = rows.reduce((total, row) => total + (row.data?.Bytes || 0), 0);
+  const cap = limit * 2 ** 30,
+    ratio = used / cap;
+  const tone =
+    ratio >= 0.95 ? "var(--bad)" : ratio >= 0.8 ? "var(--warm)" : "var(--ok)";
+  return (
+    <section className="job-node mt-4">
+      <div className="job-line">
+        <Gauge size={17} />
+        <b className="flex-1">
+          {p.demo ? "演示 · " : ""}共享流量 · {limit} GiB
+        </b>
+        <small>{month} · 每月 1 日 UTC 重置</small>
+      </div>
+      {ready ? (
+        <>
+          <div className="job-line mt-4">
+            <span className="flex-1">
+              <small>{ratio > 1 ? "预估超出" : "预估剩余"}</small>
+              <br />
+              <strong className="job-amount">
+                {gib(Math.abs(cap - used))}
+              </strong>{" "}
+              GiB
+            </span>
+            <b style={{ color: tone }}>
+              合计已用 {gib(used)} GiB · {(100 * ratio).toFixed(2)}%
+            </b>
+          </div>
+          <div className="quota-meter">
+            <div
+              style={{
+                background: tone,
+                transform: "scaleX(" + Math.min(1, ratio) + ")",
+              }}
+            />
+          </div>
+        </>
+      ) : (
+        <p className="orange my-3">
+          等待所有节点返回同一账期的数据，暂不计算剩余额度。
+        </p>
+      )}
+      <div className="job-line mt-3">
+        {rows.map((r) => (
+          <div
+            key={r.id}
+            className="job-line flex-1 rounded-lg p-3"
+            style={{ background: "var(--soft)", minWidth: "min(100%,210px)" }}
+          >
+            <NodeIcon size={15} />
+            <span className="flex-1">{r.name}</span>
+            <b>{r.data ? gib(r.data.Bytes) + " GiB" : "暂无数据"}</b>
+          </div>
+        ))}
+      </div>
+      <small className="block mt-3">
+        按主网卡出站流量估算，包含非 VPN
+        流量。首次接入前的重启可能导致漏计，仅供参考，不会自动断网。
+      </small>
+    </section>
+  );
+}
 function Job({ p, s }: { p: Props; s: Script }) {
   const { run, busy, results } = useExecution(p);
   const ids = s.Targets || [],
@@ -459,6 +588,9 @@ function Job({ p, s }: { p: Props; s: Script }) {
   const isTraffic = isQuota(s.Command),
     missing = names.includes(undefined),
     legacy = bat(s.Command);
+  const shared = isTraffic ? s.Shared || [] : [];
+  const single = ids.filter((id) => !shared.includes(id));
+  const [queried, setQueried] = useState(false);
   return (
     <article className="surface job">
       <div className="job-line">
@@ -488,9 +620,11 @@ function Job({ p, s }: { p: Props; s: Script }) {
         <button
           className="btn primary"
           disabled={busy || missing || legacy}
-          onClick={() =>
-            ids.length ? run(s.Command, ids, s.Quick) : p.open("执行", s.ID)
-          }
+          onClick={() => {
+            if (!ids.length) return p.open("执行", s.ID);
+            setQueried(true);
+            if (single.length) void run(s.Command, single, s.Quick);
+          }}
         >
           {busy ? <RotateCw className="animate-spin" /> : <Play />}
           {busy
@@ -505,6 +639,18 @@ function Job({ p, s }: { p: Props; s: Script }) {
         </button>
       </div>
       {!legacy && !isTraffic && <pre className="job-command">{s.Command}</pre>}
+      {!!shared.length &&
+        (queried ? (
+          <SharedTraffic p={p} s={s} />
+        ) : (
+          <small className="block mt-3">
+            其中{" "}
+            {shared
+              .map((id) => p.data.Servers.find((v) => v.ID === id)?.Name)
+              .join("、")}{" "}
+            共用 {s.SharedGiB} GiB / 月
+          </small>
+        ))}
       <Results p={p} results={results} />
     </article>
   );
@@ -544,7 +690,7 @@ export function Scripts(p: Props) {
         .sort((a, b) => Number(!!b.Quick) - Number(!!a.Quick))
         .map((s) => (
           <div
-            key={s.ID + s.Command + JSON.stringify(s.Targets)}
+            key={s.ID + s.Command + JSON.stringify([s.Targets, s.Shared])}
             hidden={!items.includes(s)}
           >
             <Job s={s} p={p} />

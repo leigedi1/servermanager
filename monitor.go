@@ -14,6 +14,7 @@ import (
 )
 
 type Metric struct {
+	Egress                                 *MonthTraffic `json:",omitempty"`
 	Failures                               int
 	retryWait                              bool
 	Status                                 string
@@ -21,6 +22,7 @@ type Metric struct {
 	Ping, CPU, Mem, Disk, Up, Down, Uptime int
 }
 type sample struct {
+	boot, txBytes       int64
 	client              *ssh.Client
 	config              [32]byte
 	retry               time.Time
@@ -118,7 +120,15 @@ df -Pk / | awk 'NR==2{print $5+0}'
 awk 'NR>2 && $1!="lo:"{r+=$2;t+=$10}END{printf "%.0f %.0f\n",r,t}' /proc/net/dev
 cut -d. -f1 /proc/uptime`
 
-func measure(s Server, prev sample) (Metric, sample) {
+const readEgress = `
+dev=$(awk '$2=="00000000" && $8=="00000000" {print $1;exit}' /proc/net/route)
+if [ -n "$dev" ] && [ -r "/sys/class/net/$dev/statistics/tx_bytes" ];then
+  awk '$1=="btime"{print $2}' /proc/stat
+  cat "/sys/class/net/$dev/statistics/tx_bytes"
+fi
+true`
+
+func measure(s Server, prev sample, shared bool) (Metric, sample) {
 	s.Tariff = nil // A rate adjustment should not interrupt an SSH monitor.
 	sig := sha256.Sum256([]byte(encode(s)))
 	if sig != prev.config {
@@ -165,7 +175,11 @@ func measure(s Server, prev sample) (Metric, sample) {
 			return m, sample{config: sig, retry: time.Now().Add(time.Minute)}
 		}
 	}
-	raw, e := run(c, collect, 3*time.Second)
+	cmd := collect
+	if shared {
+		cmd += readEgress
+	}
+	raw, e := run(c, cmd, 3*time.Second)
 	m.Status = "采集异常"
 	keep := false
 	defer func() {
@@ -177,8 +191,14 @@ func measure(s Server, prev sample) (Metric, sample) {
 		return m, sample{}
 	}
 	x := sample{at: time.Now(), client: c, config: sig}
-	if _, e = fmt.Fscan(strings.NewReader(raw), &x.idle, &x.total, &m.Mem, &m.Disk, &x.rx, &x.tx, &m.Uptime); e != nil {
+	reader := strings.NewReader(raw)
+	if _, e = fmt.Fscan(reader, &x.idle, &x.total, &m.Mem, &m.Disk, &x.rx, &x.tx, &m.Uptime); e != nil {
 		return m, sample{}
+	}
+	if shared {
+		if _, err := fmt.Fscan(reader, &x.boot, &x.txBytes); err != nil {
+			x.boot = 0
+		}
 	}
 	m.Status = "在线"
 	dt := x.at.Sub(prev.at).Seconds()
@@ -203,7 +223,7 @@ func simulated(i int, at time.Time) Metric {
 	if rand.IntN(8) == 0 {
 		burst = 12
 	}
-	return Metric{Status: "在线", ICMP: true, Ping: []int{42, 68, 55, 163, 196}[j] + rand.IntN(5),
+	return Metric{Status: "在线", Egress: &MonthTraffic{Month: at.UTC().Format("2006-01"), Bytes: int64(10+j*5) << 30}, ICMP: true, Ping: []int{42, 68, 55, 163, 196}[j] + rand.IntN(5),
 		CPU: []int{22, 53, 9, 73, 32}[j] + rand.IntN(10) + burst,
 		Mem: []int{43, 64, 24, 82, 51}[j] + rand.IntN(4), Disk: []int{32, 48, 17, 65, 33}[j],
 		Up: rand.IntN(650) + burst*75, Down: rand.IntN(2100) + 400 + burst*200,
@@ -244,7 +264,20 @@ func monitor() {
 	samples := map[string]sample{}
 	var queue []string
 	var known map[string]bool
+	meters := map[string]*egressMeter{}
+	var shared map[string]bool
 	poll := func() {
+		shared = map[string]bool{}
+		for _, s := range list[Script]("scripts") {
+			for _, id := range s.Shared {
+				shared[id] = true
+			}
+		}
+		for id := range meters {
+			if !shared[id] {
+				delete(meters, id)
+			}
+		}
 		servers := list[Server]("servers")
 		known = make(map[string]bool, len(servers))
 		for _, s := range servers {
@@ -290,7 +323,7 @@ func monitor() {
 			prev := samples[id]
 			delete(samples, id)
 			active++
-			go func() {
+			go func(track bool) {
 				r := result{id: id}
 				defer func() {
 					if recover() != nil {
@@ -302,8 +335,8 @@ func monitor() {
 					}
 					done <- r
 				}()
-				r.m, r.x = measure(server(id), prev)
-			}()
+				r.m, r.x = measure(server(id), prev, track)
+			}(shared[id])
 		}
 		select {
 		case r := <-done:
@@ -311,6 +344,12 @@ func monitor() {
 			delete(pending, r.id)
 			if known[r.id] {
 				samples[r.id] = r.x
+				if shared[r.id] && r.x.boot > 0 && r.x.txBytes >= 0 {
+					if meters[r.id] == nil {
+						meters[r.id] = loadMeter(r.id)
+					}
+					r.m.Egress = meters[r.id].record(r.id, r.x.boot, r.x.txBytes, r.x.at)
+				}
 				live.record(r.id, r.m, time.Now().UnixMilli())
 			} else if r.x.client != nil {
 				r.x.client.Close()

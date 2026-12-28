@@ -12,6 +12,8 @@ import (
 type Script struct {
 	ID, Name, Command string
 	Targets           []string
+	Shared            []string
+	SharedGiB         int
 	Quick             bool
 }
 

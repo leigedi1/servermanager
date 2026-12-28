@@ -83,6 +83,7 @@ func initDB(dir string) {
  CREATE TABLE IF NOT EXISTS ledger(account TEXT REFERENCES accounts(id) ON DELETE CASCADE,ts INTEGER,balance INTEGER);
  CREATE TABLE IF NOT EXISTS servers(id TEXT PRIMARY KEY,account TEXT REFERENCES accounts(id),body TEXT,secret TEXT);
  CREATE TABLE IF NOT EXISTS scripts(id TEXT PRIMARY KEY,body TEXT);
+ CREATE TABLE IF NOT EXISTS egress(id TEXT PRIMARY KEY REFERENCES servers(id) ON DELETE CASCADE,month TEXT,boot INTEGER,counter INTEGER,used INTEGER);
  CREATE TABLE IF NOT EXISTS domains(id TEXT PRIMARY KEY,name TEXT UNIQUE NOT NULL,body TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS notices(id TEXT PRIMARY KEY,body TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS notice_delivery(id TEXT PRIMARY KEY REFERENCES notices(id) ON DELETE CASCADE,destination BLOB NOT NULL,next_at INTEGER NOT NULL);
@@ -336,6 +337,23 @@ func mutate(w W, r R, path string) {
 			if err := checkTargets(s.Targets); err != nil {
 				fail(w, err.Error())
 				return
+			}
+			if len(s.Shared) > 0 {
+				valid := map[string]bool{}
+				for _, i := range s.Targets {
+					valid[i] = true
+				}
+				for _, i := range s.Shared {
+					if !valid[i] {
+						fail(w, "共享节点必须在目标列表中且不得重复")
+						return
+					}
+					delete(valid, i)
+				}
+				if s.Command != quotaCommand || s.SharedGiB < 1 || s.SharedGiB > 1000000 || len(s.Shared) < 2 {
+					fail(w, "共享流量需要至少两个节点和有效的 GiB 上限")
+					return
+				}
 			}
 			exec("INSERT OR REPLACE INTO scripts VALUES(?,?)", s.ID, encode(s))
 		case "settings":

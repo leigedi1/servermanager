@@ -64,6 +64,7 @@ export type Metric = {
   Samples: Point[];
   Stale?: boolean;
   Failures: number;
+  Egress?: { Month: string; Bytes: number };
   Verifying?: boolean;
   Status: string;
   ICMP: boolean;
@@ -80,6 +81,8 @@ export type Script = {
   Name: string;
   Command: string;
   Targets?: string[] | null;
+  Shared?: string[] | null;
+  SharedGiB?: number;
   Quick?: boolean;
 };
 export type Config = {
