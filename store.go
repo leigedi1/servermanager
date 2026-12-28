@@ -17,6 +17,7 @@ import (
 )
 
 type Account struct {
+	DisplayCurrency                          string `json:",omitempty"`
 	Pricing                                  *Pricing
 	ID, Name, Provider, Currency, Start, End string
 	Total, Balance                           int64
@@ -35,7 +36,6 @@ type Server struct {
 }
 type Settings struct {
 	FailureLimit                               int
-	CNY, EUR, JPY                              float64
 	Channel, URL, Target, SMTP, User, Password string
 }
 type Backup struct {
@@ -91,8 +91,9 @@ func initDB(dir string) {
  CREATE TABLE IF NOT EXISTS ali_config(id INTEGER PRIMARY KEY CHECK(id=1),secret TEXT NOT NULL,revision TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS cf_write(id INTEGER PRIMARY KEY REFERENCES cf_config(id) ON DELETE CASCADE,revision TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS dns_cache(domain TEXT PRIMARY KEY REFERENCES domains(id) ON DELETE CASCADE,name TEXT NOT NULL,source TEXT DEFAULT '',checked INTEGER DEFAULT 0,synced INTEGER DEFAULT 0,count INTEGER DEFAULT 0,error TEXT DEFAULT '',records TEXT DEFAULT '');
+ CREATE TABLE IF NOT EXISTS exchange_rates(id INTEGER PRIMARY KEY CHECK(id=1), body TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY,body TEXT);`)
-	exec("INSERT OR IGNORE INTO settings VALUES(1,?)", seal(key, encode(Settings{CNY: 7.2, EUR: 0.93}), "settings"))
+	exec("INSERT OR IGNORE INTO settings VALUES(1,?)", seal(key, encode(Settings{}), "settings"))
 	settings()
 	changed()
 }
@@ -152,7 +153,7 @@ func state(w W) {
 	accounts, servers, domains := list[Account]("accounts"), list[Server]("servers"), list[Domain]("domains")
 	notices := reconcile(accounts, domains, servers, v.FailureLimit)
 	ali := aliConfig()
-	send(w, map[string]any{"Name": name, "Avatar": avatarVersion(), "OTP": otp != "", "Settings": v, "Logs": logs, "Accounts": accounts, "Servers": servers, "Domains": domains, "Inventory": inventoryStatus.Load(), "DNS": dnsSummary(), "Cloudflare": cfSecret() != "", "CFWrite": cfRevision(), "Aliyun": ali.Secret != "", "AliWrite": ali.Revision, "Notices": notices, "Revision": revision.Load(), "Scripts": list[Script]("scripts")})
+	send(w, map[string]any{"Name": name, "Avatar": avatarVersion(), "OTP": otp != "", "Settings": v, "Exchange": quotes.Load(), "Logs": logs, "Accounts": accounts, "Servers": servers, "Domains": domains, "Inventory": inventoryStatus.Load(), "DNS": dnsSummary(), "Cloudflare": cfSecret() != "", "CFWrite": cfRevision(), "Aliyun": ali.Secret != "", "AliWrite": ali.Revision, "Notices": notices, "Revision": revision.Load(), "Scripts": list[Script]("scripts")})
 }
 func id(s string) string {
 	if s == "" {
@@ -166,7 +167,7 @@ func storeAccount(tx *sql.Tx, a Account) error {
 	if (a.Start != "" && e != nil) || f != nil || a.Start > a.End || a.Total < 0 || a.Balance < 0 ||
 		a.RemainderMicros < -5000 || a.RemainderMicros >= 5000 || (a.Balance == 0 && a.RemainderMicros < 0) ||
 		(a.Total > 0 && (a.Balance > a.Total || (a.Balance == a.Total && a.RemainderMicros > 0))) ||
-		len(a.Notes) > 6000 || a.Provider == "" || (a.Currency != "USD" && a.Currency != "CNY" && a.Currency != "EUR" && a.Currency != "JPY") {
+		len(a.Notes) > 6000 || a.Provider == "" || !currencyOK(a.Currency) || (a.DisplayCurrency != "" && !currencyOK(a.DisplayCurrency)) {
 		return errors.New("请核对账户、日期与余额")
 	}
 	if strings.TrimSpace(a.Name) == "" {
@@ -186,9 +187,16 @@ func storeAccount(tx *sql.Tx, a Account) error {
 		}
 	}
 	a.ID = id(a.ID)
+	var sameBalance bool
+	if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM accounts WHERE id=? AND json_extract(body,'$.Balance')=? AND coalesce(json_extract(body,'$.RemainderMicros'),0)=? AND json_extract(body,'$.Currency')=?)", a.ID, a.Balance, a.RemainderMicros, a.Currency).Scan(&sameBalance); err != nil {
+		return err
+	}
 	_, e = tx.Exec("INSERT INTO accounts VALUES(?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body", a.ID, encode(a))
 	if e != nil {
 		return e
+	}
+	if sameBalance {
+		return nil
 	}
 	_, e = tx.Exec("INSERT INTO ledger VALUES(?,unixepoch(),?)", a.ID, a.Balance)
 	return e
@@ -369,10 +377,6 @@ func mutate(w W, r R, path string) {
 			if v.Channel == "PushPlus" {
 				v.URL = strings.TrimSpace(v.URL)
 			}
-			if v.CNY <= 0 || v.EUR <= 0 || v.JPY < 0 {
-				fail(w, "汇率必须大于零")
-				return
-			}
 			if v.Channel == prev.Channel {
 				if v.URL == "" {
 					v.URL = prev.URL
@@ -382,7 +386,7 @@ func mutate(w W, r R, path string) {
 				}
 			}
 			if v.Channel != "" && (demo || !validConfig(v)) {
-				fail(w, "请检查通知配置，演示模式仅可调整汇率")
+				fail(w, "请检查通知配置，演示模式不支持外部推送")
 				return
 			}
 			exec("UPDATE settings SET body=?", seal(key, encode(v), "settings"))

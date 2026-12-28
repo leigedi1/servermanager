@@ -7,6 +7,7 @@ export type Rate = {
   DailyGB: number;
 };
 export type Account = {
+  DisplayCurrency?: string;
   Pricing?: { Since: string; Rates: Rate[] } | null;
   ID: string;
   Name: string;
@@ -85,11 +86,9 @@ export type Script = {
   SharedGiB?: number;
   Quick?: boolean;
 };
+export type Exchange = { Date: string; Rates: Record<string, number> } | null;
 export type Config = {
   FailureLimit: number;
-  CNY: number;
-  EUR: number;
-  JPY: number;
   Channel: string;
   URL: string;
   Target: string;
@@ -141,6 +140,7 @@ export type Notice = {
   State: "read" | "unread" | "cleared";
 };
 export type State = {
+  Exchange: Exchange;
   Avatar: string;
   Domains: Domain[];
   Inventory?: {
@@ -233,22 +233,28 @@ export function bill(a: Account) {
 export const recorded = (a: Account) =>
   (a.Balance * 10000 + (a.RemainderMicros ?? 0)) / 10000;
 export const balance = (a: Account) => Math.max(0, recorded(a) - bill(a));
-export function creditTotals(accounts: Account[], settings: Config) {
-  let usd = 0,
-    yen = 0;
+export function conversion(from: string, to: string, fx: Exchange) {
+  if (from === to) return 1;
+  if (!fx?.Rates[from] || !fx.Rates[to]) return null;
+  return fx.Rates[to] / fx.Rates[from];
+}
+export function accountMoney(a: Account, amount: number, fx: Exchange) {
+  const to = a.DisplayCurrency;
+  if (!to || to === a.Currency) return money(amount, a.Currency);
+  const rate = conversion(a.Currency, to, fx);
+  return rate === null ? money(amount, a.Currency) : money(amount * rate, to);
+}
+export function creditTotals(accounts: Account[], fx: Exchange) {
+  let usd = 0;
+  const separate: Record<string, number> = {};
   for (const a of accounts) {
     if (days(a) < 0) continue;
-    if (a.Currency === "JPY" && !settings.JPY) {
-      yen += balance(a);
-      continue;
-    }
-    const rate =
-      a.Currency === "CNY" || a.Currency === "EUR" || a.Currency === "JPY"
-        ? settings[a.Currency]
-        : 1;
-    usd += balance(a) / rate;
+    const rate = conversion(a.Currency, "USD", fx);
+    if (rate === null)
+      separate[a.Currency] = (separate[a.Currency] || 0) + balance(a);
+    else usd += balance(a) * rate;
   }
-  return { usd, yen };
+  return { usd, separate };
 }
 export const level = (a: Account) =>
   days(a) < 7 ||
@@ -268,7 +274,7 @@ export const uptime = (n: number) =>
   Math.floor(n / 86400) + " 天 " + Math.floor((n % 86400) / 3600) + " 小时";
 export const rate = (n: number) =>
   n >= 1024 ? (n / 1024).toFixed(1) + " MB/s" : n + " KB/s";
-export function estimate(a: Account) {
+export function estimate(a: Account, fx: Exchange) {
   if (!a.Pricing && (!a.Start || !a.Total))
     return balance(a) === 0 ? "余额已耗尽" : "手动核对余额 · 暂不推算日均消耗";
   const avg = a.Pricing
@@ -280,7 +286,7 @@ export function estimate(a: Account) {
       Math.max(1, (Date.parse(date()) - Date.parse(a.Start)) / 86400000);
   return (
     "日均 " +
-    money(avg, a.Currency) +
+    accountMoney(a, avg, fx) +
     " · " +
     (balance(a) === 0
       ? "已耗尽"

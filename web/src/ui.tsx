@@ -28,6 +28,8 @@ import { TariffSummary } from "./tariff";
 import { AnimatePresence, motion } from "motion/react";
 import {
   balance,
+  accountMoney,
+  type Exchange,
   creditTotals,
   days,
   estimate,
@@ -105,7 +107,15 @@ export function Bar({ n, color = "" }: { n: number; color?: string }) {
     </span>
   );
 }
-export function Credit({ a, edit }: { a: Account; edit?: () => void }) {
+export function Credit({
+  a,
+  edit,
+  fx,
+}: {
+  a: Account;
+  edit?: () => void;
+  fx: Exchange;
+}) {
   const remaining = balance(a),
     percent = a.Total ? (remaining * 100) / a.Total : 0;
   return (
@@ -116,7 +126,7 @@ export function Credit({ a, edit }: { a: Account; edit?: () => void }) {
           ? {
               onClick: edit,
               role: "button",
-              title: "核对余额与费用估算 · " + estimate(a),
+              title: "核对余额与费用估算 · " + estimate(a, fx),
               tabIndex: 0,
               onKeyDown: (e: React.KeyboardEvent) => {
                 if (e.key === "Enter" || e.key === " ") {
@@ -131,9 +141,9 @@ export function Credit({ a, edit }: { a: Account; edit?: () => void }) {
           <span>
             <strong>
               {a.Pricing ? "估算 " : ""}
-              {money(remaining, a.Currency)}
+              {accountMoney(a, remaining, fx)}
             </strong>{" "}
-            {a.Total > 0 && <small>/ {money(a.Total, a.Currency)}</small>}
+            {a.Total > 0 && <small>/ {accountMoney(a, a.Total, fx)}</small>}
           </span>
           <small>{a.Total > 0 ? Math.round(percent) + "%" : "总额待核"}</small>
         </div>
@@ -174,7 +184,7 @@ function Overview({
     due = [...d.Accounts, ...d.Domains].filter(
       (x) => days(x) >= 0 && days(x) <= 15,
     );
-  const { usd: sum, yen } = creditTotals(d.Accounts, d.Settings);
+  const { usd: sum, separate } = creditTotals(d.Accounts, d.Exchange);
   return (
     <div className="kpis">
       {[
@@ -223,9 +233,9 @@ function Overview({
           title={
             [
               "查看全部服务器",
-              yen
-                ? "日元单列，可在系统设置中填写汇率"
-                : "按设置中的汇率折算，排除已过期账户",
+              d.Exchange
+                ? "美元合计 · 参考汇率 " + d.Exchange.Date + " · 排除已过期账户"
+                : "暂无参考汇率，其他币种单列",
               "未来 15 天内到期的账户和域名",
               "离线或采集异常",
             ][i]
@@ -240,9 +250,12 @@ function Overview({
               {x.value}
               <small>{x.suffix}</small>
             </div>
-            {i === 1 && yen > 0 && (
-              <small className="block mt-1">+ {money(yen, "JPY")}</small>
-            )}
+            {i === 1 &&
+              Object.entries(separate).map(([code, amount]) => (
+                <small key={code} className="block mt-1">
+                  + {money(amount, code)}
+                </small>
+              ))}
           </div>
           <Illustration index={i} />
         </button>
@@ -456,7 +469,11 @@ function Group({
           </div>
           {a && (
             <>
-              <Credit a={a} edit={() => p.open("账户", a.ID)} />
+              <Credit
+                a={a}
+                fx={p.data.Exchange}
+                edit={() => p.open("账户", a.ID)}
+              />
               <button
                 title="账户详情与记账"
                 className="icon more"
@@ -888,8 +905,19 @@ export function Accounts(p: Props) {
               </span>
               <Pencil className="ml-auto" size={16} />
             </div>
-            <Credit a={a} />
-            <small>{estimate(a)}</small>
+            <Credit a={a} fx={p.data.Exchange} />
+            <small>{estimate(a, p.data.Exchange)}</small>
+            {a.DisplayCurrency && (
+              <small>
+                {p.data.Exchange
+                  ? a.Currency +
+                    " → " +
+                    a.DisplayCurrency +
+                    " · 参考汇率 " +
+                    p.data.Exchange.Date
+                  : "汇率暂不可用，显示原币"}
+              </small>
+            )}
             {a.Notes && (
               <small className="leading-relaxed whitespace-pre-line">
                 {a.Notes}

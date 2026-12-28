@@ -30,6 +30,10 @@ import {
   timeLabel,
   date,
   estimate,
+  accountMoney,
+  balance,
+  conversion,
+  money,
   recorded,
   rate,
   saveFile,
@@ -192,6 +196,15 @@ function AccountForm({ p, id }: FormProps) {
     !templates.some((t) => t[0] === a.Provider),
   );
   const field = inputFor(a, set);
+  const fx = p.data.Exchange;
+  const target = a.DisplayCurrency;
+  const factor = target ? conversion(a.Currency, target, fx) : null;
+  const currencies = [
+    ["USD", "美元 USD"],
+    ["CNY", "人民币 CNY"],
+    ["JPY", "日元 JPY"],
+    ["EUR", "欧元 EUR"],
+  ];
   return (
     <form className="stack" onSubmit={(e) => e.preventDefault()}>
       <Select
@@ -210,10 +223,16 @@ function AccountForm({ p, id }: FormProps) {
       {custom && field("Provider", "厂商名称", "text", true)}
       {field("Name", "账户名称", "text", true)}
       <Select
-        label="币种"
+        label="记账币种"
         value={a.Currency}
-        options={["USD", "CNY", "EUR", "JPY"].map((c) => [c])}
-        change={(Currency) => set({ ...a, Currency })}
+        options={currencies}
+        change={(Currency) =>
+          set({
+            ...a,
+            Currency,
+            DisplayCurrency: target === Currency ? "" : target,
+          })
+        }
       />
       <div className="pair">
         {(["Total", "Balance"] as const).map((k) => (
@@ -221,10 +240,10 @@ function AccountForm({ p, id }: FormProps) {
             key={k}
             label={
               k === "Total"
-                ? "总额度（未知可留空）"
+                ? "总额度 · " + a.Currency + "（可选）"
                 : a.Pricing
-                  ? "核对时余额"
-                  : "剩余金额"
+                  ? "核对时余额 · " + a.Currency
+                  : "剩余金额 · " + a.Currency
             }
           >
             <input
@@ -252,6 +271,59 @@ function AccountForm({ p, id }: FormProps) {
             />
           </Field>
         ))}
+      </div>
+      <div className="fx-box">
+        <div className="flex items-center gap-3 justify-between">
+          <div>
+            <b>金额换算</b>
+            <small className="block mt-1">
+              只改变显示，仍按 {a.Currency} 记账。
+            </small>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={!!target}
+            aria-label="金额换算"
+            className="fx-toggle"
+            onClick={() =>
+              set({
+                ...a,
+                DisplayCurrency: target
+                  ? ""
+                  : a.Currency === "USD"
+                    ? "CNY"
+                    : "USD",
+              })
+            }
+          >
+            <span />
+          </button>
+        </div>
+        {target && (
+          <>
+            <Select
+              label="显示币种"
+              value={target}
+              options={currencies.filter(([code]) => code !== a.Currency)}
+              change={(DisplayCurrency) => set({ ...a, DisplayCurrency })}
+            />
+            {factor && fx ? (
+              <div>
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <small>{money(balance(a), a.Currency)}</small>
+                  <strong>≈ {accountMoney(a, balance(a), fx)}</strong>
+                </div>
+                <small className="block mt-2">
+                  1 {a.Currency} ≈ {Number(factor.toPrecision(6))} {target} ·{" "}
+                  {p.demo ? fx.Date : "欧洲央行 " + fx.Date}
+                </small>
+              </div>
+            ) : (
+              <small>暂未获取参考汇率，先显示原币，获取成功后自动换算。</small>
+            )}
+          </>
+        )}
       </div>
       <div className="pair">
         <Field label="开始日期（选填）">
@@ -288,8 +360,8 @@ function AccountForm({ p, id }: FormProps) {
       />
       {a.End && (
         <div className="info stack">
-          <Credit a={a} />
-          <small>{estimate(a)}</small>
+          <Credit a={a} fx={fx} />
+          <small>{estimate(a, fx)}</small>
         </div>
       )}
       <Actions p={p} id={id} kind="accounts" body={{ Account: a }} />
@@ -462,8 +534,8 @@ function Detail({ p, s }: { p: Props; s: Server }) {
           onClick={() => p.open("账户", a.ID)}
         >
           <b>{a.Name}</b>
-          <Credit a={a} />
-          <small>{estimate(a)}</small>
+          <Credit a={a} fx={p.data.Exchange} />
+          <small>{estimate(a, p.data.Exchange)}</small>
         </button>
       ) : (
         <b>独立 VPS</b>

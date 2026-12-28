@@ -335,13 +335,7 @@ export default function Settings(p: Props) {
         </div>
       </section>
       <section className="surface stack">
-        <h2>汇率与通知</h2>
-        <small>每 1 美元折合以下金额，按手动汇率估算。</small>
-        <div className="pair">
-          {field("CNY", "人民币 CNY", "number")}
-          {field("EUR", "欧元 EUR", "number")}
-        </div>
-        {field("JPY", "日元 JPY（填 0 则单独显示）", "number")}
+        <h2>告警与通知</h2>
         <Select
           label="服务器告警阈值"
           value={String(config.FailureLimit)}

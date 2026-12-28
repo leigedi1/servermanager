@@ -4,6 +4,7 @@ import {
   balance,
   bill,
   money,
+  accountMoney,
   monthlyFixed,
   type Account,
   type Props,
@@ -301,8 +302,8 @@ export function Billing({
             添加资源
           </button>
           <small>
-            估算扣费 {money(bill(a), a.Currency)} · 剩余{" "}
-            {money(balance(a), a.Currency)}
+            估算扣费 {accountMoney(a, bill(a), p.data.Exchange)} · 剩余{" "}
+            {accountMoney(a, balance(a), p.data.Exchange)}
             。更改费率会重算整个区间。重新核对时请同步修改金额、时间并清零累计流量。
           </small>
         </>

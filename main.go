@@ -157,6 +157,7 @@ func main() {
 		seed()
 	}
 	migrateQuota()
+	startQuotes()
 	go monitor()
 	go dnsWorker()
 	if !demo {

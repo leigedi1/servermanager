@@ -30,7 +30,7 @@ Vite 完成动态导入和资源路径解析后，web/compress.mjs 为 JS 和 CS
 |cf_write|仅开启编辑时存在，id 关联 cf_config，revision 在连接更新时更换|
 |notices|id 为当前事件的 UUID，body 含资源、触发条件和已读或清除状态|
 |notice_delivery|按事件 ID 保存接收端摘要和下次允许推送的时间，事件解除时级联删除|
-|settings|id=1，body（加密通知配置、汇率）|
+|settings|id=1，body（加密通知配置与告警阈值）|
 
 ## 通信与信任边界
 
@@ -46,4 +46,4 @@ Worker 代码按需读取，不持久化到 CloudDeck。服务端核对线上部
 2. 其余 /api/ 路径统一校验会话。GET /api/state 提供配置快照，POST /api/save、/api/delete 编辑资源，空凭据沿用旧值。POST /api/export、/api/import 用独立口令加密备份，按 ID 合并。POST /api/security 管理安全设置。
 3. GET /api/events 使用 text/event-stream，首帧为完整指标，后续每 4 秒发送变化的 ID 到指标映射。事件 id 为服务端推送时刻（Unix 毫秒）。每台主机的 At 为采样时刻，Samples 是新增的 [Unix 毫秒, CPU %, 内存 %, 延迟 ms, 上行 KiB/s, 下行 KiB/s] 数组，删除的主机发送 null。监控并发上限为 4，按主机复用 SSH 连接并独立发布。IPv4 延迟优先使用 ICMP Ping，受限时显示 TCP 握手耗时，Linux 负载取自 /proc 和 df。模拟数据仅在 demo 模式生成。
 4. /api/terminal?id=... 同源 WebSocket，二进制为终端字节流，文本 JSON 为 cols、rows。POST /api/run 批量执行，/api/files、/api/upload、/api/download 为 SFTP。首次使用须核对 SHA256 主机指纹。长连接周期复核会话。
-5. POST /api/billing 经鉴权后按需请求 GCP BigQuery 或 DigitalOcean，只使用请求中的临时令牌。账户 JSON 可选 Pricing.Since 和 Pricing.Rates，Balance 保存核对时原值。启用估算时按资源月费和出站流量计费，否则日均按开始至今日的实际消耗估算，汇率手动设置。每台服务器的趋势使用内存环形缓冲保存最近 76 个连续在线采样，不写入 SQLite。真实 SSH 仅用于本人有权管理的机器。
+5. POST /api/billing 经鉴权后按需请求 GCP BigQuery 或 DigitalOcean，只使用请求中的临时令牌。账户 JSON 可选 Pricing.Since 和 Pricing.Rates，Balance 保存核对时原值。启用估算时按资源月费和出站流量计费，否则日均按开始至今日的实际消耗估算，DisplayCurrency 仅影响显示。exchange_rates 表保存欧洲央行最新参考汇率和日期。每台服务器的趋势使用内存环形缓冲保存最近 76 个连续在线采样，不写入 SQLite。真实 SSH 仅用于本人有权管理的机器。

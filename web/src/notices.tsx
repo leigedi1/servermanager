@@ -15,7 +15,7 @@ import {
   days,
   left,
   level,
-  money,
+  accountMoney,
   type Notice,
   type Props,
 } from "./model";
@@ -38,7 +38,7 @@ function items(p: Props) {
           left(account) +
           " · " +
           (account.Pricing ? "估算余额 " : "余额 ") +
-          money(balance(account), account.Currency),
+          accountMoney(account, balance(account), p.data.Exchange),
       };
     if (n.Kind === "domain" && domain)
       return {

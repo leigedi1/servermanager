@@ -248,6 +248,41 @@ nav button:hover,
   border-left: 1px solid var(--border);
   margin: 0 5px;
 }
+.fx-box {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--soft);
+}
+.fx-box strong {
+  font-size: 18px;
+  color: var(--accent);
+}
+.fx-toggle {
+  flex: none;
+  width: 42px;
+  height: 24px;
+  border-radius: 14px;
+  padding: 3px;
+  background: var(--sub);
+}
+.fx-toggle span {
+  display: block;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 3px #0002;
+  transition: transform 0.18s;
+}
+.fx-toggle[aria-checked="true"] {
+  background: var(--solid);
+}
+.fx-toggle[aria-checked="true"] span {
+  transform: translateX(18px);
+}
 .avatar {
   background: var(--lav);
   color: var(--accent);
