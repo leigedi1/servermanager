@@ -30,6 +30,7 @@ type BillingProvider interface {
 	Balance(context.Context, Account) (int64, error)
 }
 type Server struct {
+	PublicIPv4, PublicIPv6                                                              string
 	Tariff                                                                              *Tariff `json:",omitempty"`
 	ID, Name, Account, Host, User, Auth, Region, Spec, Tags, Notes, Fingerprint, Secret string
 	Port                                                                                int
@@ -153,7 +154,7 @@ func state(w W) {
 	accounts, servers, domains := list[Account]("accounts"), list[Server]("servers"), list[Domain]("domains")
 	notices := reconcile(accounts, domains, servers, v.FailureLimit)
 	ali := aliConfig()
-	send(w, map[string]any{"Name": name, "Avatar": avatarVersion(), "OTP": otp != "", "Settings": v, "Exchange": quotes.Load(), "Logs": logs, "Accounts": accounts, "Servers": servers, "Domains": domains, "Inventory": inventoryStatus.Load(), "DNS": dnsSummary(), "Cloudflare": cfSecret() != "", "CFWrite": cfRevision(), "Aliyun": ali.Secret != "", "AliWrite": ali.Revision, "Notices": notices, "Revision": revision.Load(), "Scripts": list[Script]("scripts")})
+	send(w, map[string]any{"Name": name, "Avatar": avatarVersion(), "OTP": otp != "", "Settings": v, "Exchange": quotes.Load(), "Logs": logs, "Accounts": accounts, "Servers": servers, "DNSTargets": dnsTargets(servers), "Domains": domains, "Inventory": inventoryStatus.Load(), "DNS": dnsSummary(), "Cloudflare": cfSecret() != "", "CFWrite": cfRevision(), "Aliyun": ali.Secret != "", "AliWrite": ali.Revision, "Notices": notices, "Revision": revision.Load(), "Scripts": list[Script]("scripts")})
 }
 func id(s string) string {
 	if s == "" {
@@ -206,6 +207,9 @@ var hostRE = regexp.MustCompile("^[a-zA-Z0-9:._-]+$")
 var userRE = regexp.MustCompile("^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$")
 
 func storeServer(tx *sql.Tx, s Server) error {
+	if err := validatePublicIPs(&s); err != nil {
+		return err
+	}
 	if s.Tariff != nil && !s.Tariff.valid() {
 		return errors.New("请核对服务器资费、币种和计费单位")
 	}

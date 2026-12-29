@@ -129,7 +129,8 @@ fi
 true`
 
 func measure(s Server, prev sample, shared bool) (Metric, sample) {
-	s.Tariff = nil // A rate adjustment should not interrupt an SSH monitor.
+	s.Tariff = nil                      // A rate adjustment should not interrupt an SSH monitor.
+	s.PublicIPv4, s.PublicIPv6 = "", "" // DNS choices do not change the SSH connection.
 	sig := sha256.Sum256([]byte(encode(s)))
 	if sig != prev.config {
 		if prev.client != nil {

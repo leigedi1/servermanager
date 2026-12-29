@@ -416,9 +416,23 @@ function ServerForm({ p, id }: FormProps) {
         change={(Account) => set({ ...s, Account })}
       />
       <div className="pair">
-        {field("Host", "IP / 域名", "text", true)}
+        {field("Host", "SSH 地址（IP / 域名）", "text", true)}
         {field("Port", "SSH 端口", "number", true)}
       </div>
+      <details
+        className="dns-addresses"
+        open={!!s.PublicIPv4 || !!s.PublicIPv6}
+      >
+        <summary>DNS 公网地址（可选）</summary>
+        <small className="block mt-2">
+          默认使用 SSH 地址中的公网 IP。通过内网或域名连接时可单独填写，仅用于
+          DNS 记录选取。
+        </small>
+        <div className="mt-3 stack">
+          {field("PublicIPv4", "公网 IPv4", "text", false, "留空自动识别")}
+          {field("PublicIPv6", "公网 IPv6", "text", false, "留空自动识别")}
+        </div>
+      </details>
       {!p.demo && (
         <>
           <div className="flex items-end gap-2">

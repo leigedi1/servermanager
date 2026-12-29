@@ -452,3 +452,13 @@ button.cf-link:hover {
     margin-left: 0;
   }
 }
+.dns-addresses {
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--soft);
+}
+.dns-addresses summary {
+  cursor: pointer;
+  font-weight: 550;
+}

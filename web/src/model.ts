@@ -37,6 +37,8 @@ export const monthlyCompute = (t: Tariff) =>
   t.Compute * { hour: 730, month: 1, year: 1 / 12 }[t.Period];
 export const monthlyFixed = (t: Tariff) => monthlyCompute(t) + t.Disk + t.IPv4;
 export type Server = {
+  PublicIPv4?: string;
+  PublicIPv6?: string;
   Tariff?: Tariff;
   ID: string;
   Name: string;
@@ -140,6 +142,7 @@ export type Notice = {
   State: "read" | "unread" | "cleared";
 };
 export type State = {
+  DNSTargets: Record<string, { ID: string; Name: string; IP: string }[]>;
   Exchange: Exchange;
   Avatar: string;
   Domains: Domain[];

@@ -201,6 +201,15 @@ export function DNSForm({
         ? input
         : input + "." + root;
   const record = { ...r, Name };
+  const choices = new Map<string, string[]>();
+  if (address) {
+    for (const server of scope.p.data.DNSTargets?.[t] ?? []) {
+      const names = choices.get(server.IP) ?? [];
+      names.push(server.Name);
+      choices.set(server.IP, names);
+    }
+  }
+  const family = t === "A" ? "IPv4" : "IPv6";
   const targets: Record<string, string> = {
     A: "192.0.2.1",
     AAAA: "2001:db8::1",
@@ -259,6 +268,30 @@ export function DNSForm({
         </label>
       </div>
       <small>填 @ 代表根域名。填 www 会自动补全为 www.{root}。</small>
+      {address && (
+        <label className="field">
+          从服务器选择公网 {family}
+          <select
+            disabled={!choices.size}
+            value={choices.has(r.Content) ? r.Content : ""}
+            onChange={(e) => patch({ Content: e.target.value })}
+          >
+            <option value="">
+              {choices.size ? "手动输入" : "暂无可用的公网 " + family}
+            </option>
+            {Array.from(choices, ([ip, names]) => (
+              <option key={ip} value={ip}>
+                {names.join(" / ")} · {ip}
+              </option>
+            ))}
+          </select>
+          <small>
+            {choices.size
+              ? "选择后自动填入下方地址，可继续编辑。服务器 IP 变化时不会自动修改解析。"
+              : "可直接在下方输入，或前往编辑服务器 → DNS 公网地址补充。"}
+          </small>
+        </label>
+      )}
       <label className="field">
         {address ? "IP 地址" : t === "TXT" ? "文本内容" : "目标域名"}
         {t === "TXT" ? (
